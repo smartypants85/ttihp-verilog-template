@@ -1,16 +1,22 @@
 ; Two protocols at once on one shared pipeline.
 ;
 ; Thread 0 transmits UART at 115200 baud on uio[0] while thread 1 drives a
-; 100 kHz I2C write on uio[1] and uio[2].  The two have unrelated bit periods (521
-; and 600 cycles) and neither yields to the other, yet every edge of both
-; lands exactly where it should -- because each thread schedules off its own
-; deadline register rather than off wall-clock instruction counts.
+; 100 kHz I2C write on uio[1] and uio[2], both from a 25 MHz clock.  The two
+; have unrelated bit periods (217 and 248 cycles) and neither yields to the
+; other, yet every edge of both lands exactly where it should -- because each
+; thread schedules off its own deadline register rather than off wall-clock
+; instruction counts.
 ;
 ; This is the capability the FAQ calls a plus and the architecture gives away
 ; for free.
+;
+; Written to fit 64 instructions so the whole program sits in instruction
+; memory while that memory is still flip-flops rather than an SRAM macro.
 
-.equ DIV    521
-.equ Q      150
+.equ DIV    217
+.equ Q      62
+.equ Q2     124              ; two quarter-bits
+.equ Q3     186              ; three quarter-bits
 .equ TXPIN  16
 .equ SCLP   17
 .equ SDAP   18
@@ -18,25 +24,26 @@
 main:
         BIND   P0, TXPIN, OUT
         SPAWN  1, i2c_thread
-        MOVI  r1, 0x55
+        MOVI   r1, 0x55
         CALL   tx_byte
-        MOVI  r1, 0xAA
+        MOVI   r1, 0xAA
         CALL   tx_byte
         HALT
 
+; ------------------------------------------------------------------ thread 0
 tx_byte:
-        AT     #40
-        DRIVEI P0, 0
-        MOVI  r2, 8
+        AT     #40                  ; resync, with slack to arm before D
+        DRIVEI P0, 0                ; start bit
+        MOVI   r2, 8
 tb_loop:
         IN     DIV
-        DRIVE  P0, r1
+        DRIVE  P0, r1               ; data bit, LSB first
         SHR    r1, 1
         SUBI   r2, 1
         CMPI   r2, 0
         BNE    tb_loop
         IN     DIV
-        DRIVEI P0, 1
+        DRIVEI P0, 1                ; stop bit
         IN     DIV
         WAITD
         RET
@@ -45,59 +52,52 @@ tb_loop:
 i2c_thread:
         BIND   P1, SCLP, BIDIR
         BIND   P2, SDAP, BIDIR
-        AT     #4
-        HIZ    P1
+        HIZ    P1                   ; release both; pull-ups idle them high
         HIZ    P2
+        IN     Q3
+        DRIVEI P2, 0                ; START: SDA falls while SCL is high
         IN     Q
-        IN     Q
-        IN     Q
-        DRIVEI P2, 0                ; START
-        IN     Q
-        DRIVEI P1, 0
-        MOVI  r7, 0x80
-        MOVI  r1, 0x50
+        DRIVEI P1, 0                ; SCL low, the bus is ours
+        MOVI   r1, 0x50             ; address 0x28, write
         CALL   i2c_byte
-        MOVI  r1, 0xA3
+        MOVI   r1, 0xA3             ; payload
         CALL   i2c_byte
         IN     Q
         DRIVEI P2, 0
         IN     Q
-        HIZ    P1
-        IN     Q
-        IN     Q
-        HIZ    P2                   ; STOP
-        IN     Q
-        WAITD
+        HIZ    P1                   ; SCL high
+        IN     Q2
+        HIZ    P2                   ; STOP: SDA rises while SCL is high
         HALT
 
+; Send r1 MSB first.  Enters and leaves with SCL low.
+; TST sets Z from r1 & 0x80 directly, which replaces the three-instruction
+; mask-and-compare the earlier version used and frees a register.
 i2c_byte:
-        MOVI  r2, 8
+        MOVI   r2, 8
 ib_loop:
-        MOV    r4, r1
-        AND    r4, r7
+        TST    r1, 0x80
         IN     Q
-        CMPI   r4, 0
         BEQ    ib_zero
-        HIZ    P2
+        HIZ    P2                   ; release: logical 1
         JMP    ib_clk
 ib_zero:
-        DRIVEI P2, 0
+        DRIVEI P2, 0                ; drive low: logical 0
 ib_clk:
         IN     Q
-        HIZ    P1
-        IN     Q
-        IN     Q
-        DRIVEI P1, 0
+        HIZ    P1                   ; SCL high -- data must be valid here
+        IN     Q2
+        DRIVEI P1, 0                ; SCL low
         SHL    r1, 1
         SUBI   r2, 1
         CMPI   r2, 0
         BNE    ib_loop
-        IN     Q
+        IN     Q                    ; acknowledge slot
         HIZ    P2
         IN     Q
         HIZ    P1
         IN     Q
-        SAMPLE P2, r5
+        SAMPLE P2, r5               ; 0 means the target acknowledged
         IN     Q
         DRIVEI P1, 0
         RET

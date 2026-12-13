@@ -100,7 +100,7 @@ module tt_um_smartypants85_tpe1 (
   wire [PC_W-1:0] imem_addr;
   wire [31:0]     imem_data;
 
-  tpe_imem #(.ADDR_W(PC_W), .DEPTH(128)) u_imem (
+  tpe_imem #(.ADDR_W(PC_W), .DEPTH(80)) u_imem (
       .clk   (clk),
       .raddr (imem_addr),
       .rdata (imem_data),

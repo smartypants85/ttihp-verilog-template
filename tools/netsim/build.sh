@@ -13,7 +13,7 @@ PROBES="${PROBES:-u_core.now,u_core.dlr[0],u_core.pend[0],u_core.tst[0],u_core.p
 
 cat > build/tpe_imem_bb.v <<'BB'
 (* blackbox *)
-module tpe_imem #(parameter ADDR_W = 7, parameter DEPTH = 128) (
+module tpe_imem #(parameter ADDR_W = 7, parameter DEPTH = 80) (
     input  wire clk, input wire [ADDR_W-1:0] raddr, output reg [31:0] rdata,
     input  wire we, input wire [ADDR_W-1:0] waddr, input wire [31:0] wdata);
 endmodule

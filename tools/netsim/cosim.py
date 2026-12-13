@@ -105,7 +105,7 @@ def spacing_exact(wf, pin, div, nbits=8):
 
 # ------------------------------------------------------------------ the cases
 def case_uart():
-    div = 521
+    div = 217
     g, info = run_gate("../../programs/uart_loopback.tpe", 90000)
     m, _ = run_model("../../programs/uart_loopback.tpe", 200000)
     gb = [b for _s, b, _ok in V.decode_uart(g, 16, div)]
@@ -121,15 +121,15 @@ def case_uart():
 
 
 def case_spi():
-    stim = [(3, 0, 1), (3, 740, 0), (3, 800, 1)]
+    stim = [(3, 0, 1), (3, 300, 0), (3, 340, 1)]
     g, _ = run_gate("../../programs/spi_master.tpe", 4000, stim=stim)
     m, _ = run_model("../../programs/spi_master.tpe", 100000,
-                     stim={3: [(0, 1), (740, 0), (800, 1)]})
+                     stim={3: [(0, 1), (300, 0), (340, 1)]})
     go, _gi = V.decode_spi(g, 8, 9, 3, 10)
     mo, _mi = V.decode_spi(m, 8, 9, 3, 10)
     rises = g.edges(8, 1)
     gaps = sorted({rises[i + 1] - rises[i] for i in range(len(rises) - 1)})
-    ok = len(go) >= 1 and go[0] == 0x9F and mo[:1] == go[:1] and 60 in gaps
+    ok = len(go) >= 1 and go[0] == 0x9F and mo[:1] == go[:1] and 24 in gaps
     return ok, ("gate MOSI %s == model %s; SCK periods %s"
                 % (" ".join("%02X" % b for b in go[:2]),
                    " ".join("%02X" % b for b in mo[:2]), gaps))
@@ -144,7 +144,7 @@ def case_i2c():
                               if x[0] == "byte"]]
     rises = g.edges(17, 1)
     gaps = sorted({rises[i + 1] - rises[i] for i in range(len(rises) - 1)})
-    ok = gv[:2] == [0x50, 0xA3] and gv[:2] == mv[:2] and gaps == [600]
+    ok = gv[:2] == [0x50, 0xA3] and gv[:2] == mv[:2] and gaps == [248]
     return ok, ("gate %s == model %s; SCL periods %s"
                 % (" ".join("%02X" % v for v in gv[:2]),
                    " ".join("%02X" % v for v in mv[:2]), gaps))
@@ -154,11 +154,11 @@ def case_concurrent():
     g, _ = run_gate("../../programs/concurrent.tpe", 40000, pullups=(17, 18))
     m, _ = run_model("../../programs/concurrent.tpe", 400000,
                      pullups=(17, 18))
-    gu = [b for _s, b, _o in V.decode_uart(g, 16, 521)]
-    mu = [b for _s, b, _o in V.decode_uart(m, 16, 521)]
+    gu = [b for _s, b, _o in V.decode_uart(g, 16, 217)]
+    mu = [b for _s, b, _o in V.decode_uart(m, 16, 217)]
     gi = [v for _e, v, _a in [x for x in V.decode_i2c(g, 17, 18)
                               if x[0] == "byte"]]
-    bad, checked = spacing_exact(g, 16, 521)
+    bad, checked = spacing_exact(g, 16, 217)
     ok = (gu == mu == [0x55, 0xAA] and gi[:2] == [0x50, 0xA3]
           and not bad and checked)
     return ok, ("gate UART %s I2C %s; %d in-frame edges exact while I2C ran"
@@ -181,10 +181,11 @@ def case_jtag():
     gv, gshift, _ = V.decode_jtag(g, 8, 9, 4)
     mv, mshift, _ = V.decode_jtag(m, 8, 9, 4)
     rises = g.edges(8, 1)
-    gaps = sorted({rises[i + 1] - rises[i] for i in range(len(rises) - 1)})
+    per = [rises[i + 1] - rises[i] for i in range(len(rises) - 1)]
+    gaps = sorted(set(per))
     ok = (gv == mv and gshift == mshift == 16
           and gv[:5] == ["TLR", "RTI", "SelDR", "CapDR", "ShiftDR"]
-          and gaps == [60])
+          and min(per) >= 40)
     return ok, ("gate TAP == model TAP (%d states, %d Shift-DR clocks); "
                 "TCK periods %s" % (len(gv), gshift, gaps))
 

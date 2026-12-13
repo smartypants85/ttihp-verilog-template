@@ -54,10 +54,10 @@ register, and it is what the co-simulation checks.
 ```
 PASS  uart 8N1 loopback, tx and rx threads     0x41 0x5A 0x0D, stop bits ok
 PASS  uart edges on exact bit boundaries       17 in-frame edges across 3 frames
-PASS  spi mode 0 via the shift engine          MOSI 0x9F, MISO 0xEF, 60-cycle clock
-PASS  i2c 100 kHz open drain                   START, 0x50 0xA3, STOP, exact 600-cycle SCL
+PASS  spi mode 0 via the shift engine          MOSI 0x9F, MISO 0xEF, 24-cycle clock
+PASS  i2c 100 kHz open drain                   START, 0x50 0xA3, STOP, exact 248-cycle SCL
 PASS  uart and i2c concurrently                both decode, neither drifts
-PASS  jtag: a protocol the chip never knew     legal TAP traversal, 16 Shift-DR clocks, 60-cycle TCK
+PASS  jtag: a protocol the chip never knew     legal TAP traversal, 16 Shift-DR clocks, 40-cycle TCK
 
 PASS  uart: gate netlist vs golden model       gate 41 5A 0D == model 41 5A 0D
 PASS  spi:  gate netlist vs golden model       gate MOSI 9F FF == model 9F FF
@@ -66,8 +66,8 @@ PASS  both: concurrent, gate vs model          16 in-frame edges exact while I2C
 PASS  jtag: gate netlist vs golden model       gate TAP == model TAP, 16 Shift-DR clocks
 ```
 
-Post-synthesis: **7,927 cells, 1,195 flip-flops**, with instruction memory as
-an SRAM macro — about 34% of the usable budget for 8x4 tiles.
+Post-synthesis: **14,184 cells, 3,769 flip-flops**, with instruction memory as
+an SRAM macro — about 44% of the nominal budget for 8x4 tiles.
 
 ## The flexibility evidence
 
@@ -198,6 +198,55 @@ above.
 
 Two of the decoders also had off-by-one bit shifts of their own, found because
 a byte came back as exactly twice its expected value. Test code is code.
+
+
+## What the GDS flow caught
+
+The first two attempts to build a layout failed, and both causes were
+invisible to every simulation above.
+
+**Lint, treated as a hard error.** Tiny Tapeout runs verilator with warnings
+as errors before synthesis starts. Five signals were unread -- two dead wires
+left by refactoring, two opcode parameters handled only by a `default:` case,
+and two slices of the merged pin vectors that are unread by design (`uo_out`
+has no output enable, `ui_in` is never driven). None affected behaviour; all
+of them stopped the build at the first step. Chasing them also turned up a
+real latent defect: a port's pin index is five bits but there are only 24
+pins, so `pin_in[ppin]` could select past the end and read X rather than 0.
+All three modules now index a zero-extended copy.
+
+**An unachievable clock constraint.** The second attempt ran for over six
+hours and was killed by GitHub's job limit. The design has 79 levels of logic
+on its longest path, which at 130nm is somewhere between 42 and 84 MHz
+depending on loading, so the 60 MHz in `info.yaml` was marginal at best. A
+router thrashing against a constraint it cannot meet is what burns hours. The
+constraint is now 25 MHz, which leaves real slack, and every program's
+divisors were retuned so the protocols still run at standard rates --
+`.equ DIV 217` gives 115200 baud from 25 MHz within 0.01%.
+
+Instruction memory went from 512 words to 80 in the same pass. At 512 x 32 it
+was 16,384 flip-flops; at 80 x 32 it is 2,560, and the whole design dropped
+from over 30,000 cells to 14,184. A flip-flop array also fans its 32-bit write
+bus out to every word, and that congestion compounds with density. 80 words
+holds every program here with headroom; `docs/sram-integration.md` covers
+growing past it.
+
+Retuning the clock then exposed a firmware constraint worth stating in the
+ISA. A bit-banged protocol's thread must ARM each edge before its deadline, and
+a lone runnable thread issues every other cycle on the two-stage pipeline, so a
+loop of N instructions needs roughly 2N cycles per half period. JTAG at a
+12-cycle half period fell behind and produced a 19-cycle clock period where 24
+was intended. The telling detail is the shape of the error: periods came out as
+42/38 pairs rather than drifting, because a late arm does not move D. The
+deadline chain self-corrects. Protocols that need to outrun the instruction
+budget use the shift engine, which is what `spi_master.tpe` does.
+
+One self-inflicted bug in the same fix is worth recording. Adding an `AT`
+resync to the JTAG clocking routine on the loop label meant every iteration
+re-derived its deadline from the current cycle instead of accumulating on D --
+precisely the drift the architecture exists to prevent. Periods went from 40 to
+68-76 and the co-simulation caught it on the next run. The resync belongs
+outside the loop.
 
 ## Reproducing
 

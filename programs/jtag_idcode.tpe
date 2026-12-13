@@ -17,13 +17,21 @@
 ; P2 OUT    uo_out[2] (pin 10)  TDI
 ; P3 IN     ui_in[4]  (pin 4)   TDO
 ;
-; TCK at 1 MHz from 60 MHz: half period 30 cycles.
+; TCK at 625 kHz from 25 MHz: half period 20 cycles.
+;
+; Why not faster: this protocol is bit-banged, so the thread must ARM each
+; edge before its deadline arrives.  The clocking loop is eight instructions,
+; and a lone runnable thread issues every other cycle on the two-stage
+; pipeline, so it needs roughly 16 cycles per half period.  At 12 the thread
+; fell behind and one TCK period came out at 19 cycles instead of 24, which
+; the co-simulation caught.  Protocols that need to go faster than the
+; instruction budget allows use the shift engine, as spi_master.tpe does.
 
 .equ TCKP   8
 .equ TMSP   9
 .equ TDIP   10
 .equ TDOP   4
-.equ H      30
+.equ H      20
 
 main:
         BIND   P0, TCKP, OUTLOW
@@ -78,9 +86,23 @@ main:
 
 ; ---------------------------------------------------------------------------
 ; Emit r2 TCK pulses with TMS held at r1.  TDI is left low.
+; The AT resync matters: without it a group inherits the previous group's
+; deadline, which has already passed by the time main's MOVI/MOVI/CALL have
+; issued, so the first edge fires late.  The deadline chain self-corrects --
+; the pattern was a 42-cycle period followed by a 38 rather than accumulating
+; drift -- but JTAG is happier with a clean clock, and a stretched gap between
+; groups is legal where a short period is not.
+;
+; The resync sits OUTSIDE the loop on purpose.  Putting it on the loop label
+; made every iteration re-derive its deadline from the current cycle instead
+; of accumulating on D, which is exactly the drift the architecture exists to
+; prevent -- the periods went from 40 to 68-76 and the co-simulation caught
+; it immediately.
 ; TMS changes while TCK is low, which is what the TAP samples against.
 ; Enters and leaves with TCK low.
 tap_clocks:
+        AT     #H                   ; resync ONCE per group, outside the loop
+tc_loop:
         DRIVE  P1, r1                ; TMS valid while TCK is low
         IN     H
         DRIVEI P0, 1                 ; TCK rising edge -- TAP samples TMS here
@@ -88,13 +110,15 @@ tap_clocks:
         DRIVEI P0, 0                 ; TCK falling edge
         SUBI   r2, 1
         CMPI   r2, 0
-        BNE    tap_clocks
+        BNE    tc_loop
         RET
 
 ; Same clocking, but capture TDO on each rising edge into r5, LSB first.
 ; Captures the 15 bits clocked here; the 16th shifts out on the exit clock
 ; below and is not sampled, which is fine for an IDCODE presence check.
 tap_shift:
+        AT     #H
+ts_loop:
         DRIVE  P1, r1
         IN     H
         DRIVEI P0, 1
@@ -108,5 +132,5 @@ ts_zero:
         DRIVEI P0, 0
         SUBI   r2, 1
         CMPI   r2, 0
-        BNE    tap_shift
+        BNE    ts_loop
         RET
