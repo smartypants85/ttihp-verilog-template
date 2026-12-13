@@ -1,0 +1,243 @@
+# Verification
+
+## The problem
+
+No Verilog simulator could be installed in the environment this design was
+built in: no iverilog, no verilator, no package for either, no root on the
+machine, and the available yosys build has no `sim` command. Shipping RTL that
+had only ever been *synthesised* was not acceptable, so the netlist is compiled
+to C and simulated directly.
+
+That turned out to be a better position than it sounds. The thing being
+simulated is the **post-synthesis gate netlist**, not the RTL, so every result
+below is a gate-level simulation — which the competition FAQ recommends, and
+which catches synthesis and tool errors that RTL simulation cannot.
+
+## The four layers
+
+| Layer | What it is | What it catches |
+| --- | --- | --- |
+| Golden model | `tools/tpe_sim.py`, a cycle-accurate Python simulator of the ISA | The specification itself. Everything else is checked against it |
+| Waveform decoders | `tools/verify.py` — UART, SPI and I2C decoders that read only pin traces | Timing that is wrong in a way a real device would notice |
+| Gate-level co-simulation | `tools/netsim/` — yosys netlist compiled to C, run against the model | Synthesis bugs, and anything that only appears under thread contention |
+| cocotb in CI | `test/test.py`, runs on icarus | Regressions, and tests the judges can run themselves |
+| Formal (SymbiYosys + z3) | `formal/timing.sby`, with `imem_data` unconstrained | The timing property across *arbitrary* instruction streams, not just the shipped programs |
+
+The decoders matter more than their size suggests. They know nothing about the
+programs that produced a waveform; they recover bytes the way a logic analyser
+would. A byte that decodes to what the program meant to send is evidence the
+timing is protocol-correct, not merely that the program ran. Early on, the UART
+receiver thread was counting start bits correctly and decoding every byte as
+zero — a test that only checked "did it receive something" would have passed.
+
+### What is compared, and what deliberately is not
+
+The golden model issues one instruction per cycle. The hardware has a
+two-stage pipeline and masks a thread still in execute, so a lone runnable
+thread issues every other cycle. The two therefore disagree about *when* a
+given instruction retires, and that is the architecture working as designed,
+not a defect.
+
+What must agree is the protocol on the wire:
+
+- every byte decoded from the gate netlist matches the model's
+- every edge inside a frame sits on an exact multiple of the bit period
+
+`AT` resyncs relative to NOW, so a frame may *start* at a different absolute
+cycle under the two models. `IN` accumulates on `D`, so every edge after that
+start is exact under both. A pipeline change can move a frame start. It can
+never stretch a bit. That asymmetry is the whole point of the deadline
+register, and it is what the co-simulation checks.
+
+## Current state
+
+```
+PASS  uart 8N1 loopback, tx and rx threads     0x41 0x5A 0x0D, stop bits ok
+PASS  uart edges on exact bit boundaries       17 in-frame edges across 3 frames
+PASS  spi mode 0 via the shift engine          MOSI 0x9F, MISO 0xEF, 60-cycle clock
+PASS  i2c 100 kHz open drain                   START, 0x50 0xA3, STOP, exact 600-cycle SCL
+PASS  uart and i2c concurrently                both decode, neither drifts
+PASS  jtag: a protocol the chip never knew     legal TAP traversal, 16 Shift-DR clocks, 60-cycle TCK
+
+PASS  uart: gate netlist vs golden model       gate 41 5A 0D == model 41 5A 0D
+PASS  spi:  gate netlist vs golden model       gate MOSI 9F FF == model 9F FF
+PASS  i2c:  gate netlist vs golden model       gate 50 A3 == model 50 A3
+PASS  both: concurrent, gate vs model          16 in-frame edges exact while I2C ran
+PASS  jtag: gate netlist vs golden model       gate TAP == model TAP, 16 Shift-DR clocks
+```
+
+Post-synthesis: **7,927 cells, 1,195 flip-flops**, with instruction memory as
+an SRAM macro — about 34% of the usable budget for 8x4 tiles.
+
+## The flexibility evidence
+
+`programs/jtag_idcode.tpe` is the answer to the FAQ's primary question, "can
+the chip be reprogrammed to support protocols it wasn't designed for?" It was
+written **after the architecture and RTL were frozen**. Nothing in the chip
+implements JTAG: there is no TAP block, no state machine, no shift counter for
+it. The entire 16-state TAP traversal is firmware, and it reuses the same
+physical pins as the SPI program — same silicon, same wires, different
+protocol.
+
+The decoder in `tools/verify.py` replays the IEEE 1149.1 state machine from
+the TCK and TMS waveforms, so it is the only thing in the system that knows
+what a TAP is. It immediately caught a real firmware bug: a DR scan of N bits
+takes N-1 clocks with TMS low, because the Nth bit shifts on the clock that
+raises TMS and leaves Shift-DR. The first version clocked N times and shifted
+N+1 bits.
+
+## Formal verification
+
+`formal/timing.sby` checks the deadline mechanism with SymbiYosys and z3.
+`imem_data` is left **unconstrained**, so results hold for every possible
+instruction stream rather than the five programs that ship here — that is the
+quantifier the architecture's central claim needs.
+
+Four properties, in `tpe_core.v` under `ifdef FORMAL`:
+
+1. **No early fire.** A pin action whose deadline has not arrived is still
+   pending next cycle.
+2. **No late fire.** Once the deadline arrives, the action is consumed in that
+   cycle, however many threads are competing for issue slots.
+3. **Deadline stability.** While an action is pending, its deadline cannot
+   move. Without this, 1 and 2 would be vacuous.
+4. **Target stability.** Nor can the pin it targets.
+
+This found a bug that no simulation did: **`SPAWN` wrote `pcr`, `dlr` and
+`tst` unconditionally**, so spawning a thread that already had a pin action
+armed retargeted that thread's deadline and moved an edge that was supposed to
+be exact. No shipped program does this — every `SPAWN` here targets a halted
+thread — which is exactly why only a check over arbitrary instruction streams
+found it. `SPAWN` now takes effect only on a halted thread, in both the RTL
+and the golden model.
+
+It also taught a lesson about formal setup worth recording. The first runs
+assumed `rst_n` high forever, which means reset never happens, which let the
+solver start from arbitrary unreachable states — a pending pin action on a
+thread simultaneously parked on an edge, which no program can produce. Those
+counterexamples were artefacts of the harness, not bugs in the design.
+Modelling one cycle of reset fixed it.
+
+**Honest status, precisely.** k-induction does not converge on the full core
+(1,195 flip-flops plus a free 32-bit input every cycle): a `mode prove` run was
+still working after ten minutes with no result. Bounded model checking from
+reset clears steps 0, 1 and 2; step 3 was still unresolved in z3 after 25
+minutes and was abandoned.
+
+So the formal layer today is: **a harness that explores arbitrary instruction
+streams and found a real bug** (the `SPAWN` defect above), plus a shallow
+bounded check that the four properties hold for the first three cycles out of
+reset. That is genuinely useful and genuinely limited, and it should not be
+described as a proof of the timing property.
+
+The fix is structural rather than more compute. The properties concern the
+pending-action mechanism — `pend`, `dlr`, `ppin` and one comparator per thread
+— which is a few dozen flip-flops. Factoring that into its own module, with the
+core instantiating it, would shrink the state space enough for unbounded
+k-induction to close in seconds. That is the right next step and the reason the
+mechanism is already written as a self-contained set of registers rather than
+being scattered through the execute stage.
+
+## What the layers actually caught
+
+Listed because the bugs are the argument for the method. Three of the last
+four were invisible to every single-threaded test.
+
+**1. Port-format destination register decoded from the wrong bits.** The
+assembler placed the destination register of `SAMPLE`, `EDGE` and `SHIN` in
+bits 6:4; the decoder read bits 9:7, which hold the port. `SAMPLE P1, r4` wrote
+to `r1`. The receiver thread still counted the right number of start bits and
+decoded every byte as zero. *Caught by:* decoding the waveform independently
+rather than trusting the receiver's own byte count. *Fixed by:* giving the
+assembler and the model one shared decode table so they cannot diverge again.
+
+**2. `SHOUT` and `SHIN` never advanced the program counter.** They parked the
+thread and re-executed on wake, shifting forever. *Caught by:* the SPI decoder
+reporting 200-odd bytes on an 8-bit transfer.
+
+**3. Ports came out of reset driving.** Flip-flops on this process do not come
+up at zero, and the design asserted outputs before any `BIND` configured them,
+so the configuration window looked like bus traffic. *Caught by:* the SPI
+decoder qualifying on chip-select, which read low before `BIND` ran. *Fixed by:*
+modelling undriven pins as high-Z and giving `BIND` an explicit idle level.
+There is now a cocotb test asserting nothing is driven out of reset.
+
+**4. `BIND` of an input port released a pin another port was driving.** Output
+enable is per pin, so binding a second port `IN` to the same wire cleared the
+first port's drive. The UART loopback does exactly this. *Caught by:*
+gate-level co-simulation flagging off-grid edges.
+
+**5. The edge landed at D plus a variable latency.** An instruction that waited
+for its deadline and *then* drove the pin placed the edge at D plus however
+long the thread took to be re-selected — which depends on contention from other
+threads. Measured as a 522-cycle bit period against a 521-cycle one, but only
+with a second thread running. This broke the central architectural claim.
+*Caught by:* gate-level co-simulation on the concurrent program. *Fixed by:*
+arming a per-thread pending slot that the existing deadline comparator fires,
+so hardware applies the edge at exactly D. An earlier decision to remove
+per-port deadline storage as an area saving was simply wrong, and this is what
+revealed it.
+
+**6. Retiring an instruction never cleared the park state.** `runnable` was
+derived from the park reason, so a thread left in `PARK_D` re-parked against
+whatever its deadline currently held. An `IN` that pushed `D` forward by a bit
+period froze the thread for that entire bit period. With one thread the freeze
+was uniform, so spacing still measured exactly 521 and every single-threaded
+test passed. Only contention made the latency vary and the drift visible.
+*Caught by:* probing the deadline register directly in the gate simulator after
+the waveform diff narrowed the fault to one interval.
+
+**7. One park state served two different wait reasons.** A thread waiting on
+the shift engine shared `PARK_D` with a thread waiting on a deadline, so it
+woke on `dpass` and re-issued `SHOUT` before `busy` rose. The same byte shifted
+twice. *Caught by:* probing the shift engine's start pulses — three where there
+should have been two. *Fixed by:* a distinct `PARK_S` state.
+
+**8. `SPAWN` retargeted a live thread's deadline.** Found by formal, described
+above.
+
+Two of the decoders also had off-by-one bit shifts of their own, found because
+a byte came back as exactly twice its expected value. Test code is code.
+
+## Reproducing
+
+```
+cd tools && python3 -I verify.py           # golden model + waveform decoders
+cd tools/netsim && ./build.sh && python3 -I cosim.py   # gate-level co-simulation
+cd test && make                            # cocotb, needs icarus
+```
+
+`tools/netsim/gen_csim.py` accepts a list of netlist signal names and exposes
+them as probes, which is how bugs 6 and 7 were isolated. Flattening preserves
+hierarchical names, so `u_core.dlr[0]` and `u_shift.busy` are directly
+observable in the gate netlist.
+
+## Known gaps
+
+- **No timing closure yet.** Nothing here says the design meets timing after
+  place and route. That is the next milestone.
+- **The instruction memory is still behavioural.** It synthesises to 16,384
+  flip-flops, which is why it must become an IHP SRAM macro; the interface is
+  already the one a single-port macro presents.
+- **`SHIN` results pass through one shared latch**, so two threads cannot have
+  shift operations in flight simultaneously. The model enforces the same
+  restriction, so they agree, but it is a real limitation.
+- **A thread must arm a pin action before its deadline.** If it is late, the
+  edge is late. Firmware needs enough slack after a resync; `AT #2` is not
+  enough once another thread is competing for issue slots. A sticky
+  missed-deadline flag would make this a diagnosable error rather than silent
+  drift, and is the first thing worth adding.
+- **Formal is bounded, not unbounded.** See the formal section above: BMC from
+  reset, shallow depth, because k-induction does not converge on the whole
+  core. Factoring out the deadline mechanism would fix this.
+
+## AI assistance
+
+The competition asks entrants to describe how they used AI tools. This design
+was developed in collaboration with Claude (Anthropic), which wrote the ISA
+specification, the golden model, the assembler, the four demo programs, the
+Verilog RTL, the netlist-to-C gate simulator, and this document, and which
+diagnosed and fixed the bugs listed above. The work was directed and reviewed
+by the author throughout. Nothing here has run on silicon or on an FPGA; the
+evidence is simulation at the gate level against an independent reference
+model, as described above.

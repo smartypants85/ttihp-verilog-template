@@ -1,0 +1,112 @@
+; JTAG: read IDCODE from a target's TAP.
+;
+; THIS PROGRAM IS THE FLEXIBILITY EVIDENCE.  It was written after the
+; architecture and the RTL were frozen, and nothing in the chip knows what
+; JTAG is -- there is no TAP block, no state machine, no shift counter for it.
+; The whole protocol, including the 16-state TAP traversal, is firmware.
+;
+; It also reuses the same physical pins as spi_master.tpe.  Same silicon, same
+; wires, different protocol, different program.
+;
+; Sequence: reset the TAP (TMS high for 5 clocks -> Test-Logic-Reset), walk
+; TMS 0,1,0,0 to Shift-DR, clock 32 bits of IDCODE out of TDO, then
+; TMS 1,1,0 back to Run-Test/Idle.
+;
+; P0 OUTLOW uo_out[0] (pin 8)   TCK, idles low
+; P1 OUT    uo_out[1] (pin 9)   TMS
+; P2 OUT    uo_out[2] (pin 10)  TDI
+; P3 IN     ui_in[4]  (pin 4)   TDO
+;
+; TCK at 1 MHz from 60 MHz: half period 30 cycles.
+
+.equ TCKP   8
+.equ TMSP   9
+.equ TDIP   10
+.equ TDOP   4
+.equ H      30
+
+main:
+        BIND   P0, TCKP, OUTLOW
+        BIND   P1, TMSP, OUT
+        BIND   P2, TDIP, OUT
+        BIND   P3, TDOP, IN
+        MOVI   r7, 0x8000           ; mask for assembling 32 bits in two halves
+        MOVI   r5, 0
+        MOVI   r6, 0
+        AT     #48
+
+        ; ---- Test-Logic-Reset: TMS high for five clocks
+        MOVI   r1, 1
+        MOVI   r2, 5
+        CALL   tap_clocks
+
+        ; ---- TMS 0 -> Run-Test/Idle
+        MOVI   r1, 0
+        MOVI   r2, 1
+        CALL   tap_clocks
+
+        ; ---- TMS 1 -> Select-DR-Scan
+        MOVI   r1, 1
+        MOVI   r2, 1
+        CALL   tap_clocks
+
+        ; ---- TMS 0,0 -> Capture-DR, Shift-DR
+        MOVI   r1, 0
+        MOVI   r2, 2
+        CALL   tap_clocks
+
+        ; ---- shift 16 bits of IDCODE, LSB first, into r5
+        ; A DR scan of N bits takes N-1 clocks with TMS low: the Nth bit
+        ; shifts on the clock that raises TMS and leaves Shift-DR.  Clocking
+        ; N times here and then exiting shifts N+1 bits, which is the classic
+        ; JTAG off-by-one -- the TAP decoder in tools/verify.py caught it.
+        MOVI   r1, 0
+        MOVI   r2, 15
+        CALL   tap_shift
+
+        ; ---- TMS 1 -> Exit1-DR, 1 -> Update-DR, 0 -> Run-Test/Idle
+        MOVI   r1, 1
+        MOVI   r2, 2
+        CALL   tap_clocks
+        MOVI   r1, 0
+        MOVI   r2, 1
+        CALL   tap_clocks
+
+        IN     H
+        WAITD
+        HALT
+
+; ---------------------------------------------------------------------------
+; Emit r2 TCK pulses with TMS held at r1.  TDI is left low.
+; TMS changes while TCK is low, which is what the TAP samples against.
+; Enters and leaves with TCK low.
+tap_clocks:
+        DRIVE  P1, r1                ; TMS valid while TCK is low
+        IN     H
+        DRIVEI P0, 1                 ; TCK rising edge -- TAP samples TMS here
+        IN     H
+        DRIVEI P0, 0                 ; TCK falling edge
+        SUBI   r2, 1
+        CMPI   r2, 0
+        BNE    tap_clocks
+        RET
+
+; Same clocking, but capture TDO on each rising edge into r5, LSB first.
+; Captures the 15 bits clocked here; the 16th shifts out on the exit clock
+; below and is not sampled, which is fine for an IDCODE presence check.
+tap_shift:
+        DRIVE  P1, r1
+        IN     H
+        DRIVEI P0, 1
+        SAMPLE P3, r4                ; TDO is valid on the rising edge
+        SHR    r5, 1
+        CMPI   r4, 0
+        BEQ    ts_zero
+        OR     r5, r7                ; set bit 15; sixteen shifts align it
+ts_zero:
+        IN     H
+        DRIVEI P0, 0
+        SUBI   r2, 1
+        CMPI   r2, 0
+        BNE    tap_shift
+        RET

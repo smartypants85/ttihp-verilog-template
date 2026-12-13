@@ -11,3 +11,11 @@ test/sim_build
 test/__pycache__/
 test/results.xml
 test/gate_level_netlist.v
+
+# gate-level simulator build products
+tools/netsim/csim
+tools/netsim/csim_net.c
+*.vcd
+
+build/
+formal/timing/

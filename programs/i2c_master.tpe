@@ -1,0 +1,85 @@
+; I2C controller at 100 kHz from 60 MHz, writing two bytes to address 0x28.
+;
+; Open drain is real here, not emulated: HIZ releases the pin and the external
+; pull-up takes it high, while a logical 0 actively drives it low.  That is why
+; both pins are bound BIDIR and the testbench declares pull-ups on them.
+;
+; 600 cycles per bit at 60 MHz, so a quarter bit is 150 cycles.
+;
+; P0 BIDIR uio[1] (pin 17)  SCL
+; P1 BIDIR uio[2] (pin 18)  SDA
+
+.equ SCLP   17
+.equ SDAP   18
+.equ Q      150
+
+main:
+        BIND   P0, SCLP, BIDIR
+        BIND   P1, SDAP, BIDIR
+        AT     #4
+        HIZ    P0                   ; release both lines; pull-ups idle them high
+        HIZ    P1
+        IN     Q
+        IN     Q
+
+        ; ---- START condition: SDA falls while SCL is high
+        IN     Q
+        DRIVEI P1, 0
+        IN     Q
+        DRIVEI P0, 0                ; SCL low; the bus is ours
+
+        MOVI  r7, 0x80
+        MOVI  r1, 0x50             ; address 0x28, write bit clear
+        CALL   send_byte
+        MOVI  r1, 0xA3             ; payload
+        CALL   send_byte
+
+        ; ---- STOP condition: SDA rises while SCL is high
+        IN     Q
+        DRIVEI P1, 0
+        IN     Q
+        HIZ    P0                   ; SCL high
+        IN     Q
+        IN     Q
+        HIZ    P1                   ; SDA high while SCL high
+        IN     Q
+        WAITD
+        HALT
+
+; Send r1 MSB first.  Enters and leaves with SCL low.
+; The acknowledge bit lands in r5: 0 means a target drove it low.
+; Calls are one deep in TPE-1 (a single link register), so this routine
+; inlines its own bit loop rather than calling a send_bit helper.
+send_byte:
+        MOVI  r2, 8
+sb_loop:
+        MOV    r4, r1
+        AND    r4, r7               ; test bit 7
+        IN     Q
+        CMPI   r4, 0
+        BEQ    sb_zero
+        HIZ    P1                   ; release: logical 1
+        JMP    sb_clk
+sb_zero:
+        DRIVEI P1, 0                ; drive low: logical 0
+sb_clk:
+        IN     Q
+        HIZ    P0                   ; SCL high -- data must be valid here
+        IN     Q
+        IN     Q
+        DRIVEI P0, 0                ; SCL low
+        SHL    r1, 1
+        SUBI   r2, 1
+        CMPI   r2, 0
+        BNE    sb_loop
+
+        ; ---- acknowledge slot: release SDA and sample what the target does
+        IN     Q
+        HIZ    P1
+        IN     Q
+        HIZ    P0                   ; SCL high
+        IN     Q
+        SAMPLE P1, r5
+        IN     Q
+        DRIVEI P0, 0                ; SCL low
+        RET

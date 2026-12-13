@@ -1,0 +1,78 @@
+; UART 8N1 at 115200 baud from a 60 MHz clock, transmit and receive
+; running concurrently as two threads over a single looped-back pin.
+;
+; 60e6 / 115200 = 520.83, so DIV = 521 gives -0.03% baud error.
+;
+; P0  OUT   uio[0] (pin 16)  TX, driven push-pull so the line idles high
+; P1  IN    uio[0] (pin 16)  RX, reading back the same wire
+
+.equ DIV      521
+.equ HALFDIV  260
+.equ TXPIN    16              ; uio[0] -- single-wire loopback
+
+main:
+        BIND   P0, TXPIN, OUT
+        BIND   P1, TXPIN, IN
+        SPAWN  1, rx_thread            ; receiver starts listening first
+        AT     #40                     ; let the receiver reach its EDGE wait
+        WAITD
+        MOVI  r1, 0x41                ; 'A'
+        CALL   tx_byte
+        MOVI  r1, 0x5A                ; 'Z'
+        CALL   tx_byte
+        MOVI  r1, 0x0D                ; CR
+        CALL   tx_byte
+        HALT
+
+; ---------------------------------------------------------------- transmitter
+; r1 = byte to send.  Every edge is scheduled off the deadline register, so a
+; bit period never drifts even when the receiver thread holds the issue slot.
+tx_byte:
+        AT     #40
+        DRIVEI P0, 0                   ; start bit
+        MOVI  r2, 8
+tb_loop:
+        IN     DIV
+        DRIVE  P0, r1                  ; data bit, LSB first
+        SHR    r1, 1
+        SUBI   r2, 1
+        CMPI   r2, 0
+        BNE    tb_loop
+        IN     DIV
+        DRIVEI P0, 1                   ; stop bit
+        IN     DIV
+        WAITD                          ; hold the line idle for one bit time
+        RET
+
+; ------------------------------------------------------------------- receiver
+; Recovered bytes land in r5; r6 counts them.
+rx_thread:
+        MOVI  r7, 0x80
+        MOVI  r6, 0
+rx_byte:
+        TMOUT  60000
+        EDGE   P1, r3, FALL            ; start bit edge; D is set to that cycle
+        BCS    rx_done                 ; carry means the timeout fired
+        IN     HALFDIV
+        SAMPLE P1, r4                  ; mid start bit: must still be low
+        CMPI   r4, 0
+        BNE    rx_byte                 ; glitch, not a real start bit
+        MOVI  r2, 8
+        MOVI  r5, 0
+rb_loop:
+        IN     DIV
+        SAMPLE P1, r4
+        SHR    r5, 1
+        CMPI   r4, 0
+        BEQ    rb_zero
+        OR     r5, r7                  ; set bit 7; eight shifts align it
+rb_zero:
+        SUBI   r2, 1
+        CMPI   r2, 0
+        BNE    rb_loop
+        IN     DIV
+        SAMPLE P1, r4                  ; stop bit
+        ADDI   r6, 1
+        JMP    rx_byte
+rx_done:
+        HALT

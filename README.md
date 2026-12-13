@@ -1,42 +1,152 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
+# TPE-1 — Timed Protocol Engine
 
-# Tiny Tapeout Verilog Project Template
+A reprogrammable protocol emulator ASIC for the Jane Street protocol emulator
+competition. Tiny Tapeout, IHP 130nm CMOS5L, 8x4 tiles.
 
-- [Read the documentation for project](docs/info.md)
+UART, SPI and I2C are **programs**, not blocks. The chip can run protocols it
+was never designed for, which is the thing the competition actually asks for.
 
-## What is Tiny Tapeout?
+| | |
+| --- | --- |
+| Post-synthesis | 7,927 cells, 1,195 flip-flops — about 34% of the usable 8x4 budget |
+| Clock | 60 MHz (the rate Tiny Tapeout confirmed on the demo board) |
+| Threads | 4, sharing one two-stage pipeline |
+| Protocols demonstrated | UART 8N1 115200, SPI mode 0, I2C 100 kHz, UART+I2C concurrently, and JTAG |
+| Verification | Golden model, independent waveform decoders, gate-level co-simulation, cocotb in CI, bounded formal |
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
+![architecture](docs/architecture.svg)
 
-To learn more and get started, visit https://tinytapeout.com.
+## The idea: timing is program data, not hardware structure
 
-## Set up your Verilog project
+PIO state machines and PRU cores hit protocol timing by *counting
+instructions* — delay slots, NOP padding, busy-wait loops. That couples timing
+to code layout, spends instruction slots on waiting, and makes two concurrent
+protocols fight each other.
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
+TPE-1 gives every thread a 24-bit **deadline register** `D`. Timed
+instructions act at `D` rather than now:
 
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
+```asm
+        AT  #40         ; D = NOW + 40
+        DRIVEI P0, 0    ; pin goes low at cycle D
+        IN  521         ; D = D + 521
+        DRIVE  P0, r1   ; next edge exactly 521 cycles after the last one
+```
 
-## Enable GitHub actions to build the results page
+`IN` accumulates on `D`, never on the current cycle. A thread descheduled for
+fifty cycles still places its next edge at the originally intended absolute
+cycle, so scheduling delay cannot accumulate into timing error.
 
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
+A pin action does not happen when its instruction issues. The instruction arms
+a per-thread slot and the deadline comparator fires it at exactly `D`. That
+distinction is load-bearing: an earlier version waited for `D` and then drove,
+which placed the edge at `D` plus however long the thread took to be
+re-selected — a 522-cycle bit instead of 521, visible only once a second
+thread competed for issue slots.
 
-## Resources
+Three things follow at no extra hardware cost, two of which the FAQ lists as a
+plus rather than a requirement:
 
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
+- **Concurrency.** Threads park instead of spinning, so a 115200-baud UART and
+  a 100 kHz I2C bus share one pipeline with unrelated bit periods and neither
+  drifts. `programs/concurrent.tpe` does this and the gate-level
+  co-simulation confirms every UART edge stays on its exact bit boundary while
+  the I2C thread runs.
+- **Controller and target roles from one primitive.** A controller drives
+  edges at chosen cycles; a target waits on an external edge and timestamps
+  it, with `D` set to the edge's own cycle so a reply can be scheduled
+  relative to it. Same mechanism, opposite direction.
+- **A checkable claim.** "A timed event scheduled for cycle T reaches its pad
+  at exactly T, for every program and every thread interleaving" is a formal
+  statement, not a test case. `formal/` checks it with SymbiYosys and z3 with
+  the instruction stream left unconstrained, which found a bug no simulation
+  did. The check is currently *bounded*, not an unbounded proof — see
+  `docs/verification.md` for exactly how far it goes.
 
-## What next?
+### The flexibility evidence
 
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+`programs/jtag_idcode.tpe` was written **after the RTL froze**. Nothing in the
+chip implements JTAG — no TAP block, no state machine — and it reuses the same
+pins as the SPI program. The whole 16-state TAP traversal is firmware, and the
+decoder that validates it is the only thing in the system that knows what a
+TAP is. That is what "reprogrammable to support protocols it wasn't designed
+for" should mean.
+
+## What is here
+
+```
+src/                 RTL
+  tt_um_…_tpe1.v       top level: pin fabric, SPI program loader
+  tpe_core.v           4 threads, scheduler, decode, ALU, timed port actions
+  tpe_shift.v          shift engine, generates its own clock
+  tpe_imem.v           instruction memory (SRAM-macro-ready interface)
+tools/
+  tpe_isa.py           encoding tables + assembler
+  tpe_sim.py           cycle-accurate golden model
+  verify.py            UART/SPI/I2C decoders and the model test suite
+  netsim/              yosys netlist -> C gate-level simulator
+programs/            demo firmware (.tpe)
+docs/
+  architecture.svg     block diagram
+  isa.md               instruction set reference
+  verification.md      verification report, and every bug it caught
+  info.md              Tiny Tapeout datasheet page
+test/                cocotb tests
+```
+
+## Running it
+
+```sh
+cd tools && python3 -I verify.py                        # model + decoders
+cd tools/netsim && ./build.sh && python3 -I cosim.py    # gate-level co-sim
+cd test && make                                         # cocotb (needs icarus)
+cd formal && ./run.sh                                   # bounded formal (needs z3)
+```
+
+The gate-level simulator needs only yosys (`pip install yowasp-yosys`) and a C
+compiler — no Verilog simulator. It was built that way out of necessity and
+turned out to be where the three hardest bugs were found. See
+`docs/verification.md`.
+
+## Pin map
+
+```
+ui_in[0]     LOAD_SCK     host program-load clock
+ui_in[1]     LOAD_MOSI    host program-load data
+ui_in[2]     LOAD_CS      low while loading; the core runs when high
+ui_in[3..7]  general-purpose inputs            (TPE pins 3..7)
+uo_out[0..7] general-purpose outputs           (TPE pins 8..15)
+uio[0..7]    general-purpose bidirectional     (TPE pins 16..23)
+```
+
+A program binds ports to TPE pins 3..23; the assembler refuses to bind the
+loader pins, so a running program cannot fight the host for them.
+
+**External hardware:** I2C needs pull-ups on `uio[1]` and `uio[2]` (4.7k to
+3.3V), on a Pmod — the chip's pins are digital only. Nothing else is required.
+If you need tight clock accuracy, drive the clock pin from a dedicated
+oscillator; the demo board is only as good as its crystal.
+
+## Loading a program
+
+Hold `LOAD_CS` low, clock 32-bit instruction words in MSB first on the rising
+edge of `LOAD_SCK`, release `LOAD_CS`. The core starts at address 0. Tiny
+Tapeout powers a deselected design down and it loses all state, so the host
+reloads after every reselect — which is why the loader is a first-class part of
+the design and is exercised by every test rather than bypassed.
+
+## Status
+
+Synthesises clean and passes gate-level co-simulation against the golden model
+on all four programs. **Not yet done:** place and route, timing closure,
+precheck, and replacing the behavioural instruction memory with an IHP SRAM
+macro. Nothing has run on an FPGA or in silicon.
+
+## AI assistance
+
+Developed in collaboration with Claude (Anthropic) — see the note at the end
+of `docs/verification.md` for what that covered.
+
+## Licence
+
+Apache-2.0. See `LICENSE`.

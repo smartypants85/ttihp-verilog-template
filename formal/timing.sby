@@ -1,0 +1,13 @@
+[options]
+mode bmc
+depth 5
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -DFORMAL tpe_core.v
+prep -top tpe_core
+
+[files]
+../src/tpe_core.v
