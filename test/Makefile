@@ -6,7 +6,7 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = tt_um_smartypants85_tpe1.v tpe_core.v tpe_shift.v tpe_imem.v
+PROJECT_SOURCES = tt_um_smartypants85_tpe1.v tpe_core.v tpe_deadline.v tpe_shift.v tpe_imem.v
 
 ifneq ($(GATES),yes)
 

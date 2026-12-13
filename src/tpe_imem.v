@@ -1,14 +1,15 @@
 /*
- * TPE-1 instruction memory: 512 x 32, synchronous read, one write port.
+ * TPE-1 instruction memory: 128 x 32, synchronous read, one write port.
  *
  * Copyright (c) 2026
  * SPDX-License-Identifier: Apache-2.0
  *
  * Written behaviourally so the RTL simulates and synthesises before the IHP
- * SRAM macro goes in.  At 512 x 32 this is 16 kbit, which is far too large to
- * leave as flip-flops in the final design -- replacing this module with an
- * SRAM macro (plus the ExtendPowerStripes step in the power grid) is a
- * scheduled integration step, not an afterthought.  The interface is already
+ * SRAM macro goes in.  128 x 32 is 4 kbit, which synthesises to 4,096
+ * flip-flops and does fit in 8x4 tiles as logic -- 512 x 32 did not, and
+ * cost the first GDS run.  The largest program here is 74 instructions, so
+ * 128 is roomy; an SRAM macro is how this grows past that without spending
+ * flip-flops, and docs/sram-integration.md covers the swap.  The interface is already
  * the one a single-port macro gives: address registered, data out one cycle
  * later, no combinational read path.
  */
@@ -16,8 +17,8 @@
 `default_nettype none
 
 module tpe_imem #(
-    parameter ADDR_W = 9,
-    parameter DEPTH  = 512
+    parameter ADDR_W = 7,
+    parameter DEPTH  = 128
 ) (
     input  wire               clk,
     input  wire [ADDR_W-1:0]  raddr,

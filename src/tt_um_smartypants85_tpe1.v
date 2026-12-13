@@ -40,7 +40,7 @@ module tt_um_smartypants85_tpe1 (
     input  wire       rst_n
 );
 
-  localparam PC_W = 9;
+  localparam PC_W = 7;   // 128 instruction slots
 
   // ------------------------------------------------------- host program load
   reg [1:0] sck_sync, cs_sync;
@@ -100,7 +100,7 @@ module tt_um_smartypants85_tpe1 (
   wire [PC_W-1:0] imem_addr;
   wire [31:0]     imem_data;
 
-  tpe_imem #(.ADDR_W(PC_W), .DEPTH(512)) u_imem (
+  tpe_imem #(.ADDR_W(PC_W), .DEPTH(128)) u_imem (
       .clk   (clk),
       .raddr (imem_addr),
       .rdata (imem_data),
@@ -120,6 +120,9 @@ module tt_um_smartypants85_tpe1 (
   // resolved pin values the design can sample.  Inputs come from the pads;
   // outputs read back what we drive, so SAMPLE works on any bound pin.
   wire [23:0] pin_in = {uio_in, pin_drv[15:8], ui_in};
+  // 5-bit pin index into 24 pins: zero-extend so an out-of-range dynamic
+  // select reads 0 rather than X.
+  wire [31:0] pin_in32 = {8'd0, pin_in};
 
   assign uo_out  = pin_drv[15:8];
   assign uio_out = pin_drv[23:16];
@@ -166,7 +169,7 @@ module tt_um_smartypants85_tpe1 (
       .nbits      (sh_nbits),
       .order      (sh_order),
       .div        (sh_div),
-      .pin_sample (pin_in[sh_pin]),
+      .pin_sample (pin_in32[sh_pin]),
       .busy       (sh_busy),
       .done       (sh_done),
       .result     (sh_result),
@@ -174,7 +177,10 @@ module tt_um_smartypants85_tpe1 (
       .oe         (sh_oe)
   );
 
-  wire _unused = &{ena, pin_oe[7:0], 1'b0};
+  // uo_out pins are always driven so they have no enable bits, and ui_in
+  // pins are inputs we never drive -- those slices are unread by design.
+  // Collected here because the flow lints with warnings as errors.
+  wire _unused = &{ena, pin_oe[7:0], pin_oe[15:8], pin_drv[7:0], 1'b0};
 
 endmodule
 

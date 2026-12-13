@@ -93,19 +93,18 @@ module tpe_core #(
   reg              edone[0:3];        // a blocking event has completed
   reg              etmo [0:3];        // that completion was a timeout
   reg              tmo  [0:3];        // timeout armed for the next EDGE
-  // Pending pin action, applied by hardware at exactly D.
-  // An instruction that waited for D and then drove would land the edge at
-  // D plus however long the thread took to be re-selected, which varies with
-  // contention from other threads -- measured as a 522-cycle bit against a
-  // 521-cycle one.  Arming a slot and letting the comparator fire it keeps
-  // the edge exact.  The deadline is the thread's own D, so this costs nine
-  // bits per thread and no new comparator.
-  reg              pend [0:3];
-  reg [1:0]        pmode[0:3];        // 0 drive, 1 release, 2 sample
-  reg [4:0]        ppin [0:3];
-  reg              pval [0:3];
+  // NOW, the four deadline registers and the pending pin actions live in
+  // tpe_deadline (instantiated below).  They were factored out so the timing
+  // property could be proved: inside here they shared a state space with a
+  // 512-flip-flop register file and a free 32-bit instruction word, and
+  // k-induction would not converge.
+  wire [TIME_W-1:0] now;
+  wire [3:0]        pend, dpass, fire, fire_val, fire_samp;
+  wire [19:0]       fire_pin_f;
+  wire [7:0]        fire_mode_f;
+  wire [4:0]        fire_pin_a  [0:3];
+  wire [1:0]        fire_mode_a [0:3];
 
-  reg [TIME_W-1:0] now;
   reg [23:0]       pin_q;
 
   reg [4:0] port_pin [0:7];
@@ -128,14 +127,19 @@ module tpe_core #(
   reg        x_valid;
 
   // ------------------------------------------------ deadline and wake per thread
-  wire [3:0] runnable, wake, edge_hit, dpass;
+  // A port's pin index is 5 bits but there are only 24 pins, so index a
+  // zero-extended copy -- a dynamic select past the end is X, not 0.
+  wire [31:0] pin_in32 = {8'd0, pin_in};
+  wire [31:0] pin_q32  = {8'd0, pin_q};
+
+  wire [3:0] runnable, wake, edge_hit;
   genvar g;
   generate
     for (g = 0; g < 4; g = g + 1) begin : g_thr
-      wire [TIME_W-1:0] diff = dlr[g] - now;
-      assign dpass[g] = diff[TIME_W-1] | (diff == {TIME_W{1'b0}});
-      wire cur  = pin_in[wpin[g]];
-      wire prv  = pin_q[wpin[g]];
+      assign fire_pin_a[g]  = fire_pin_f[g*5 +: 5];
+      assign fire_mode_a[g] = fire_mode_f[g*2 +: 2];
+      wire cur  = pin_in32[wpin[g]];
+      wire prv  = pin_q32[wpin[g]];
       wire rose =  cur & ~prv;
       wire fell = ~cur &  prv;
       assign edge_hit[g] = (wedg[g] == 2'd1) ? rose :
@@ -184,8 +188,7 @@ module tpe_core #(
   wire [15:0] rv_d = regs[{x_tid, f_rd}];
   wire [15:0] rv_s = regs[{x_tid, f_rs}];
   wire [4:0]  xpin = port_pin[f_prt];
-  wire [TIME_W-1:0] xdiff = dlr[x_tid] - now;
-  wire        xdpass = xdiff[TIME_W-1] | (xdiff == {TIME_W{1'b0}});
+  wire        xdpass = dpass[x_tid];
 
   // ALU: the only writer of the register file
   reg [15:0] wr_val;
@@ -228,12 +231,65 @@ module tpe_core #(
 
   // which instructions block, and are they ready to retire?
   // arming instructions hand the pin action to the comparator and park
-  wire arm_pin  = (op == OP_DRIVE) | (op == OP_DRIVEI) | (op == OP_HIZ);
   wire is_timed = (op == OP_WAITD);
   wire is_event = (op == OP_EDGE)  | (op == OP_SHOUT) | (op == OP_SHIN)
                 | (op == OP_SAMPLE);
   wire park_now = (is_timed & ~xdpass) | (is_event & ~edone[x_tid]);
-  wire retire   = x_valid & ~park_now;
+
+  // ------------------------------------------------- deadline unit interface
+  wire x_go = x_valid & ~park_now;
+
+  wire dw_en  = x_go & ((op == OP_AT) | (op == OP_IN) | (op == OP_ATR)
+                      | (op == OP_INR) | (op == OP_TMOUT));
+  wire dw_add = (op == OP_IN) | (op == OP_INR);
+  wire [15:0] dw_val = ((op == OP_ATR) | (op == OP_INR)) ? rv_s : iext;
+
+  // Threads taking NOW as their new deadline this cycle.  A mask, not a
+  // single index: several threads can wake from an edge in the same cycle.
+  reg [3:0] dnow;
+  integer di;
+  always @(*) begin
+    dnow = 4'd0;
+    for (di = 0; di < 4; di = di + 1)
+      if ((tst[di] == ST_PARK_E)
+          && (edge_hit[di] | (tmo[di] & dpass[di])))
+        dnow[di] = 1'b1;
+    if (x_go && (op == OP_SPAWN) && (tst[f_tid] == ST_HALT))
+      dnow[f_tid] = 1'b1;
+  end
+
+  // SAMPLE arms as it parks; DRIVE, DRIVEI and HIZ arm as they retire.
+  wire arm_sample = x_valid &  park_now & (op == OP_SAMPLE);
+  wire arm_act    = x_valid & ~park_now & ((op == OP_DRIVE)
+                                         | (op == OP_DRIVEI) | (op == OP_HIZ));
+  wire arm_en = arm_sample | arm_act;
+  wire [1:0] arm_mode = arm_sample ? 2'd2 : ((op == OP_HIZ) ? 2'd1 : 2'd0);
+  wire arm_val = (op == OP_DRIVE) ? rv_s[0] : f_bit;
+
+  tpe_deadline #(.TIME_W(TIME_W)) u_dl (
+      .clk         (clk),
+      .rst_n       (rst_n),
+      .tick        (run),
+      .now         (now),
+      .dw_en       (dw_en),
+      .dw_tid      (x_tid),
+      .dw_add      (dw_add),
+      .dw_val      (dw_val),
+      .dnow        (dnow),
+      .arm_en      (arm_en),
+      .arm_tid     (x_tid),
+      .arm_pin     (xpin),
+      .arm_mode    (arm_mode),
+      .arm_val     (arm_val),
+      .pin_in      (pin_in),
+      .pend_o      (pend),
+      .dpass_o     (dpass),
+      .fire_o      (fire),
+      .fire_pin_o  (fire_pin_f),
+      .fire_val_o  (fire_val),
+      .fire_mode_o (fire_mode_f),
+      .fire_samp_o (fire_samp)
+  );
 
   wire taken = (op == OP_JMP) | (op == OP_CALL)
              | ((op == OP_BEQ) & fz[x_tid]) | ((op == OP_BNE) & ~fz[x_tid])
@@ -242,7 +298,6 @@ module tpe_core #(
   // ------------------------------------------------------------- sequential
   always @(posedge clk) begin
     if (!rst_n) begin
-      now       <= {TIME_W{1'b0}};
       pin_drv   <= 24'd0;
       pin_oe    <= 24'd0;
       pin_q     <= 24'd0;
@@ -269,7 +324,6 @@ module tpe_core #(
       for (si = 0; si < 4; si = si + 1) begin
         pcr[si]   <= {PC_W{1'b0}};
         lrr[si]   <= {PC_W{1'b0}};
-        dlr[si]   <= {TIME_W{1'b0}};
         tst[si]   <= (si == 0) ? ST_RUN : ST_HALT;
         fz[si]    <= 1'b0;
         fc[si]    <= 1'b0;
@@ -279,10 +333,6 @@ module tpe_core #(
         edone[si] <= 1'b0;
         etmo[si]  <= 1'b0;
         tmo[si]   <= 1'b0;
-        pend[si]  <= 1'b0;
-        pmode[si] <= 2'd0;
-        ppin[si]  <= 5'd0;
-        pval[si]  <= 1'b0;
       end
       for (si = 0; si < 8; si = si + 1) begin
         port_pin[si] <= 5'd0;
@@ -290,29 +340,26 @@ module tpe_core #(
       end
     end else if (!run) begin
       // held in load: thread 0 parked at address 0, the rest halted
-      now     <= {TIME_W{1'b0}};
       x_valid <= 1'b0;
       for (si = 0; si < 4; si = si + 1) begin
         pcr[si] <= {PC_W{1'b0}};
         tst[si] <= (si == 0) ? ST_RUN : ST_HALT;
       end
     end else begin
-      now      <= now + 1'b1;
       pin_q    <= pin_in;
       sh_start <= 1'b0;
 
-      // ---- fire pending pin actions at exactly D
+      // ---- apply the pin actions the deadline unit fired this cycle
       for (si = 0; si < 4; si = si + 1) begin
-        if (pend[si] && dpass[si]) begin
-          pend[si] <= 1'b0;
-          case (pmode[si])
+        if (fire[si]) begin
+          case (fire_mode_a[si])
             2'd0: begin                                   // drive
-              pin_drv[ppin[si]] <= pval[si];
-              pin_oe[ppin[si]]  <= 1'b1;
+              pin_drv[fire_pin_a[si]] <= fire_val[si];
+              pin_oe[fire_pin_a[si]]  <= 1'b1;
             end
-            2'd1: pin_oe[ppin[si]] <= 1'b0;               // release
+            2'd1: pin_oe[fire_pin_a[si]] <= 1'b0;         // release
             default: begin                                // sample
-              wts[si]   <= {15'd0, pin_in[ppin[si]]};
+              wts[si]   <= {15'd0, fire_samp[si]};
               edone[si] <= 1'b1;
             end
           endcase
@@ -326,8 +373,8 @@ module tpe_core #(
           wts[si]   <= now[15:0];
           edone[si] <= 1'b1;
           etmo[si]  <= tmo[si] & ~edge_hit[si];
-          dlr[si]   <= now;
-          tmo[si]   <= 1'b0;
+          tmo[si]   <= 1'b0;        // dlr <- now goes through dnow
+
           tst[si]   <= ST_RUN;
         end
       end
@@ -346,11 +393,6 @@ module tpe_core #(
       if (x_valid) begin
         if (park_now) begin
           tst[x_tid] <= (op == OP_EDGE) ? ST_PARK_E : ST_PARK_D;
-          if (op == OP_SAMPLE) begin
-            pend[x_tid]  <= 1'b1;
-            pmode[x_tid] <= 2'd2;
-            ppin[x_tid]  <= xpin;
-          end
           if (op == OP_EDGE) begin
             wpin[x_tid] <= xpin;
             wedg[x_tid] <= f_edg;
@@ -389,14 +431,8 @@ module tpe_core #(
 
           case (op)
             OP_HALT:  tst[x_tid] <= ST_HALT;
-            OP_AT:    dlr[x_tid] <= now + {{(TIME_W-16){1'b0}}, iext};
-            OP_IN:    dlr[x_tid] <= dlr[x_tid] + {{(TIME_W-16){1'b0}}, iext};
-            OP_ATR:   dlr[x_tid] <= now + {{(TIME_W-16){1'b0}}, rv_s};
-            OP_INR:   dlr[x_tid] <= dlr[x_tid] + {{(TIME_W-16){1'b0}}, rv_s};
-            OP_TMOUT: begin
-              dlr[x_tid] <= now + {{(TIME_W-16){1'b0}}, iext};
-              tmo[x_tid] <= 1'b1;
-            end
+            // AT, IN, ATR, INR and TMOUT write the deadline through dw_*
+            OP_TMOUT: tmo[x_tid] <= 1'b1;
             OP_BIND: begin
               port_pin[f_prt] <= f_pin;
               port_dir[f_prt] <= f_dir;
@@ -417,13 +453,9 @@ module tpe_core #(
                 pin_oe[f_pin]  <= 1'b0;
               end
             end
-            OP_DRIVE, OP_DRIVEI, OP_HIZ: begin
-              pend[x_tid]  <= 1'b1;
-              ppin[x_tid]  <= xpin;
-              pval[x_tid]  <= (op == OP_DRIVE) ? rv_s[0] : f_bit;
-              pmode[x_tid] <= (op == OP_HIZ) ? 2'd1 : 2'd0;
-              tst[x_tid]   <= ST_PARK_D;
-            end
+            // DRIVE, DRIVEI and HIZ arm through arm_*; the thread parks
+            // until the deadline unit has fired the action.
+            OP_DRIVE, OP_DRIVEI, OP_HIZ: tst[x_tid] <= ST_PARK_D;
             OP_SHCFG: begin
               cfg_nbits <= f_nb;
               cfg_order <= f_ord;
@@ -437,9 +469,9 @@ module tpe_core #(
             // property, which explores arbitrary instruction streams.
             OP_SPAWN: if (tst[f_tid] == ST_HALT) begin
               pcr[f_tid] <= iext[PC_W-1:0];
-              dlr[f_tid] <= now;
-              tst[f_tid] <= ST_RUN;
+              tst[f_tid] <= ST_RUN;   // dlr <- now goes through dnow
             end
+            OP_NOP, OP_YIELD: ;   // nothing to do, but keep them explicit
             default: ;
           endcase
 
@@ -453,71 +485,13 @@ module tpe_core #(
     end
   end
 
-  wire _unused = &{retire, port_dir[0], etmo[1], 1'b0};
+  // Tiny Tapeout's flow runs verilator lint with warnings as errors, so
+  // every signal that is deliberately unread is collected here.
+  wire _unused = &{port_dir[0], etmo[1], 1'b0};
 
-// ---------------------------------------------------------------------------
-// Formal properties.
-//
-// `imem_data` is left unconstrained, so a proof here holds for EVERY possible
-// instruction stream, not just the programs in programs/.  That is the
-// quantifier the architecture's central claim needs: "for every program and
-// every thread interleaving".
-//
-// Run with:  cd formal && ./run.sh
-// ---------------------------------------------------------------------------
-`ifdef FORMAL
-  reg f_past_valid = 1'b0;
-  always @(posedge clk) f_past_valid <= 1'b1;
+// Formal properties for the deadline mechanism live in tpe_deadline.v,
+// where the state space is small enough for them to be proved.
 
-  // Reset for exactly one cycle, then run.  Assuming rst_n high forever
-  // would mean reset never happens, letting the solver start from an
-  // arbitrary unreachable state -- e.g. a pending pin action on a thread
-  // simultaneously parked on an edge, which no program can produce.  The
-  // first counterexamples this setup produced were exactly that artefact.
-  always @(posedge clk) begin
-    if (!f_past_valid) assume(!rst_n);
-    else               assume(rst_n);
-  end
-  // The host is not holding the core in program-load while we reason about
-  // run-time timing.
-  always @(posedge clk) assume(run);
-
-  genvar fg;
-  generate
-    for (fg = 0; fg < 4; fg = fg + 1) begin : f_thr
-      // (1) NO EARLY FIRE.  A pin action whose deadline has not arrived must
-      //     still be pending next cycle.  This is what forbids an edge from
-      //     landing before D.
-      always @(posedge clk)
-        if (f_past_valid && $past(f_past_valid)
-            && $past(pend[fg]) && !$past(dpass[fg]))
-          assert(pend[fg]);
-
-      // (2) NO LATE FIRE.  Once the deadline has arrived, a pending action is
-      //     consumed in that cycle -- it cannot slip to a later one, however
-      //     many other threads are competing for issue slots.
-      always @(posedge clk)
-        if (f_past_valid && $past(f_past_valid)
-            && $past(pend[fg]) && $past(dpass[fg]))
-          assert(!pend[fg]);
-
-      // (3) DEADLINE STABILITY.  While an action is pending, its deadline may
-      //     not move.  Without this, (1) and (2) would be vacuous: something
-      //     could retarget D under a pending action and the edge would land
-      //     somewhere else entirely.
-      always @(posedge clk)
-        if (f_past_valid && $past(f_past_valid)
-            && $past(pend[fg]) && !$past(dpass[fg]))
-          assert(dlr[fg] == $past(dlr[fg]));
-
-      // (4) The pin a pending action targets may not move either.
-      always @(posedge clk)
-        if (f_past_valid && $past(f_past_valid)
-            && $past(pend[fg]) && !$past(dpass[fg]))
-          assert(ppin[fg] == $past(ppin[fg]));
-    end
-  endgenerate
-`endif
 
 endmodule
 

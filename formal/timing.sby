@@ -1,13 +1,19 @@
+# Prove the deadline mechanism: a pin action armed for cycle D is applied at
+# exactly D, and nothing can move D or its target while it is pending.
+#
+# Every input is unconstrained apart from one cycle of reset, so this holds
+# for any instruction stream and any thread interleaving the core can present.
+
 [options]
-mode bmc
-depth 5
+mode prove
+depth 20
 
 [engines]
 smtbmc z3
 
 [script]
-read -formal -DFORMAL tpe_core.v
-prep -top tpe_core
+read -formal -DFORMAL tpe_deadline.v
+prep -top tpe_deadline
 
 [files]
-../src/tpe_core.v
+../src/tpe_deadline.v

@@ -116,7 +116,7 @@ PIN_OUT = range(8, 16)
 PIN_BIDIR = range(16, 24)
 LOAD_PINS = (0, 1, 2)
 
-IMEM_WORDS = 1024
+IMEM_WORDS = 128
 
 
 class AsmError(Exception):

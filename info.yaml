@@ -19,6 +19,7 @@ project:
   source_files:
     - "tt_um_smartypants85_tpe1.v"
     - "tpe_core.v"
+    - "tpe_deadline.v"
     - "tpe_shift.v"
     - "tpe_imem.v"
 

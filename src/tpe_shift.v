@@ -56,7 +56,6 @@ module tpe_shift (
 
   // which bit of the source word this position takes
   wire [3:0] src_i = ord_latch ? (n_latch - bit_i) : bit_i;
-  wire       cur_bit = sr[src_i];
 
   // pin masks: only driven while the engine is running
   wire [23:0] data_mask = (busy & out_latch) ? (24'd1 << pin_latch) : 24'd0;
