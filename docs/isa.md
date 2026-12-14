@@ -45,7 +45,7 @@ competition FAQ lists as a plus rather than a requirement:
 
 | State | Width | Notes |
 | --- | --- | --- |
-| `NOW` | 32 | Free-running cycle counter, starts at 0 when `rst_n` releases |
+| `NOW` | 16 | Free-running cycle counter, starts at 0 when `rst_n` releases |
 | Threads | 4 | `T0`–`T3`; `T0` runs at reset, the rest are started by `SPAWN` |
 | `r0`–`r7` | 16 | Per thread, not shared |
 | `pc` | 12 | Per thread; 4096 instruction words |

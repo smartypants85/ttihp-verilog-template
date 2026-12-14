@@ -134,7 +134,7 @@ module tt_um_smartypants85_tpe1 (
   wire [4:0]  sh_pin, sh_clkpin;
   wire [3:0]  sh_nbits;
 
-  tpe_core #(.PC_W(PC_W), .TIME_W(24)) u_core (
+  tpe_core #(.PC_W(PC_W), .TIME_W(16)) u_core (
       .clk       (clk),
       .rst_n     (rst_n),
       .run       (running),

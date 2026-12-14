@@ -23,7 +23,7 @@ instructions* — delay slots, NOP padding, busy-wait loops. That couples timing
 to code layout, spends instruction slots on waiting, and makes two concurrent
 protocols fight each other.
 
-TPE-1 gives every thread a 24-bit **deadline register** `D`. Timed
+TPE-1 gives every thread a 16-bit **deadline register** `D`. Timed
 instructions act at `D` rather than now:
 
 ```asm

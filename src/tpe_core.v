@@ -29,7 +29,7 @@
 
 module tpe_core #(
     parameter PC_W   = 9,      // 512 instruction slots
-    parameter TIME_W = 24      // cycle counter; wraps every 0.28s at 60 MHz
+    parameter TIME_W = 16      // see the note on the timebase width below
 ) (
     input  wire                 clk,
     input  wire                 rst_n,
@@ -83,7 +83,6 @@ module tpe_core #(
   reg [15:0]       regs [0:31];       // {tid, rnum}, one write port
   reg [PC_W-1:0]   pcr  [0:3];
   reg [PC_W-1:0]   lrr  [0:3];
-  reg [TIME_W-1:0] dlr  [0:3];        // deadline register D
   reg [2:0]        tst  [0:3];
   reg              fz   [0:3];
   reg              fc   [0:3];
@@ -211,7 +210,7 @@ module tpe_core #(
       OP_SHL:  begin wr_val = rv_d << f_sh; wr_en = 1'b1; end
       OP_SHR:  begin wr_val = rv_d >> f_sh; wr_en = 1'b1; end
       OP_NOT:  begin wr_val = ~rv_d;       wr_en = 1'b1; end
-      OP_NOWR: begin wr_val = now[15:0];   wr_en = 1'b1; end
+      OP_NOWR: begin wr_val = now;         wr_en = 1'b1; end
       OP_SAMPLE: if (edone[x_tid]) begin
                    wr_val = wts[x_tid]; wr_en = 1'b1; wr_rd = f_rs;
                  end
@@ -370,7 +369,7 @@ module tpe_core #(
       for (si = 0; si < 4; si = si + 1) begin
         if ((tst[si] == ST_PARK_E) &&
             (edge_hit[si] | (tmo[si] & dpass[si]))) begin
-          wts[si]   <= now[15:0];
+          wts[si]   <= now;
           edone[si] <= 1'b1;
           etmo[si]  <= tmo[si] & ~edge_hit[si];
           tmo[si]   <= 1'b0;        // dlr <- now goes through dnow
