@@ -17,7 +17,7 @@
 ; P2 OUT    uo_out[2] (pin 10)  TDI
 ; P3 IN     ui_in[4]  (pin 4)   TDO
 ;
-; TCK at 625 kHz from 25 MHz: half period 20 cycles.
+; TCK at 250 kHz from 10 MHz: half period 20 cycles.
 ;
 ; Why not faster: this protocol is bit-banged, so the thread must ARM each
 ; edge before its deadline arrives.  The clocking loop is eight instructions,

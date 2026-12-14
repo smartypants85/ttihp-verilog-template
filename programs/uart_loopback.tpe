@@ -1,13 +1,14 @@
-; UART 8N1 at 115200 baud from a 25 MHz clock, transmit and receive
+; UART 8N1 at 115200 baud from a 10 MHz clock, transmit and receive
 ; running concurrently as two threads over a single looped-back pin.
 ;
-; 25e6 / 115200 = 217.01, so DIV = 217 gives -0.01% baud error.
+; 10e6 / 115200 = 86.81, so DIV = 87 gives +0.2% baud error -- well inside
+; the ~2% a receiver sampling mid-bit tolerates over a 10-bit frame.
 ;
 ; P0  OUT   uio[0] (pin 16)  TX, driven push-pull so the line idles high
 ; P1  IN    uio[0] (pin 16)  RX, reading back the same wire
 
-.equ DIV      217
-.equ HALFDIV  108
+.equ DIV      87
+.equ HALFDIV  43
 .equ TXPIN    16              ; uio[0] -- single-wire loopback
 
 main:

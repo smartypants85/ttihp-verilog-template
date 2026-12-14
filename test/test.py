@@ -167,7 +167,7 @@ async def test_uart_loopback(dut):
     await load_program(dut, words)
     cap = await run_and_capture(dut, 20000)
     wf = cap.waveform()
-    frames = V.decode_uart(wf, 16, 217)
+    frames = V.decode_uart(wf, 16, 87)
     got = [b for _s, b, _ok in frames]
     dut._log.info("decoded %s" % " ".join("0x%02X" % b for b in got))
     assert got[:1] == [0x41], "expected 0x41 first, decoded %r" % (got,)
@@ -175,10 +175,10 @@ async def test_uart_loopback(dut):
     # every edge inside a frame must sit on an exact bit boundary
     for start, _b, _ok in frames:
         for cyc in wf.changes.get(16, ([], []))[0]:
-            if start < cyc <= start + 9 * 217:
-                assert (cyc - start) % 217 == 0, (
+            if start < cyc <= start + 9 * 87:
+                assert (cyc - start) % 87 == 0, (
                     "edge at %d is %d cycles off the bit grid"
-                    % (cyc, (cyc - start) % 217))
+                    % (cyc, (cyc - start) % 87))
 
 
 @cocotb.test()
@@ -196,7 +196,7 @@ async def test_i2c(dut):
     assert vals[:2] == [0x50, 0xA3], "expected 0x50 0xA3, got %r" % (vals,)
     rises = wf.edges(17, 1)
     gaps = {rises[i + 1] - rises[i] for i in range(len(rises) - 1)}
-    assert gaps == {248}, "SCL period should be exactly 248 cycles, got %r" % (
+    assert gaps == {100}, "SCL period should be exactly 100 cycles, got %r" % (
         sorted(gaps),)
 
 
@@ -213,7 +213,7 @@ async def test_spi(dut):
     assert out[:1] == [0x9F], "expected command 0x9F, got %r" % (out,)
     rises = wf.edges(8, 1)
     gaps = {rises[i + 1] - rises[i] for i in range(len(rises) - 1)}
-    assert 24 in gaps, "expected a 24-cycle SCK period, got %r" % (sorted(gaps),)
+    assert 10 in gaps, "expected a 10-cycle SCK period, got %r" % (sorted(gaps),)
 
 
 @cocotb.test()
@@ -229,7 +229,7 @@ async def test_concurrent(dut):
     await load_program(dut, words)
     cap = await run_and_capture(dut, 30000, pullups=(17, 18))
     wf = cap.waveform()
-    uart = [b for _s, b, _ok in V.decode_uart(wf, 16, 217)]
+    uart = [b for _s, b, _ok in V.decode_uart(wf, 16, 87)]
     i2c = [v for _e, v, _a in [x for x in V.decode_i2c(wf, 17, 18)
                                if x[0] == "byte"]]
     dut._log.info("uart %s while i2c %s"
@@ -238,13 +238,13 @@ async def test_concurrent(dut):
     assert uart[:2] == [0x55, 0xAA], "uart decoded %r" % (uart,)
     assert i2c[:2] == [0x50, 0xA3], "i2c decoded %r" % (i2c,)
     checked = 0
-    for start, _b, _ok in V.decode_uart(wf, 16, 217):
+    for start, _b, _ok in V.decode_uart(wf, 16, 87):
         for cyc in wf.changes.get(16, ([], []))[0]:
-            if start < cyc <= start + 9 * 217:
+            if start < cyc <= start + 9 * 87:
                 checked += 1
-                assert (cyc - start) % 217 == 0, (
+                assert (cyc - start) % 87 == 0, (
                     "uart edge at %d drifted by %d cycles while i2c ran"
-                    % (cyc, (cyc - start) % 217))
+                    % (cyc, (cyc - start) % 87))
     assert checked > 0, "no in-frame edges were checked"
 
 

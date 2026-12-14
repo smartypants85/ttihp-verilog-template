@@ -1,17 +1,17 @@
-; I2C controller at 100 kHz from 25 MHz, writing two bytes to address 0x28.
+; I2C controller at 100 kHz from 10 MHz, writing two bytes to address 0x28.
 ;
 ; Open drain is real here, not emulated: HIZ releases the pin and the external
 ; pull-up takes it high, while a logical 0 actively drives it low.  That is why
 ; both pins are bound BIDIR and the testbench declares pull-ups on them.
 ;
-; 248 cycles per bit at 25 MHz, so a quarter bit is 62 cycles.
+; 100 cycles per bit at 10 MHz, so a quarter bit is 25 cycles.
 ;
 ; P0 BIDIR uio[1] (pin 17)  SCL
 ; P1 BIDIR uio[2] (pin 18)  SDA
 
 .equ SCLP   17
 .equ SDAP   18
-.equ Q      62
+.equ Q      25
 
 main:
         BIND   P0, SCLP, BIDIR

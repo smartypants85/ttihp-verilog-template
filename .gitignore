@@ -19,3 +19,7 @@ tools/netsim/csim_net.c
 
 build/
 formal/timing/
+
+# python bytecode
+__pycache__/
+*.pyc

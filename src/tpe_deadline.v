@@ -76,7 +76,7 @@ module tpe_deadline #(
   // dw_val is 16 bits and so is the timebase, so no extension is needed.
   // Width note: the wrap-tolerant comparison below is correct for any
   // interval shorter than half the counter's range, so a 16-bit timebase
-  // can schedule up to 32767 cycles ahead -- 1.3 ms at 25 MHz, against a
+  // can schedule up to 32767 cycles ahead -- 3.3 ms at 10 MHz, against a
   // longest real interval of 20000 cycles (the UART receive timeout).
   wire [TIME_W-1:0] ext = dw_val;
   // 5-bit pin index into 24 pins: index a zero-extended copy so an

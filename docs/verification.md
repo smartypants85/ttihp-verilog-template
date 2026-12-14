@@ -215,14 +215,62 @@ real latent defect: a port's pin index is five bits but there are only 24
 pins, so `pin_in[ppin]` could select past the end and read X rather than 0.
 All three modules now index a zero-extended copy.
 
-**An unachievable clock constraint.** The second attempt ran for over six
-hours and was killed by GitHub's job limit. The design has 79 levels of logic
-on its longest path, which at 130nm is somewhere between 42 and 84 MHz
-depending on loading, so the 60 MHz in `info.yaml` was marginal at best. A
-router thrashing against a constraint it cannot meet is what burns hours. The
-constraint is now 25 MHz, which leaves real slack, and every program's
-divisors were retuned so the protocols still run at standard rates --
-`.equ DIV 217` gives 115200 baud from 25 MHz within 0.01%.
+**An unachievable clock constraint, and the file that actually sets it.** The
+second attempt ran for over six hours and was killed by GitHub's job limit.
+The design has 79 levels of logic on its longest path, which at 130nm is
+somewhere between 42 and 84 MHz depending on loading, so the build was being
+asked for a frequency it could not reach. A router thrashing against a
+constraint it cannot meet is what burns hours.
+
+The obvious move was to lower `clock_hz` in `info.yaml`. That did not help,
+and the reason is worth recording because the failure mode is silent:
+
+* `info.yaml`'s `clock_hz` is **datasheet metadata**. It tells the Tiny
+  Tapeout site what to show and what to program the demo board's clock
+  generator to. It is read by nothing in the hardening flow.
+* `src/config.json`'s `CLOCK_PERIOD` is **the actual STA constraint**, in
+  nanoseconds. It defaults to `20`, which is 50 MHz.
+
+Nothing in the repository connects the two -- `grep -rn 'clock_hz\|CLOCK_PERIOD'`
+returns one hit in each file and no code joining them. So while `info.yaml`
+said 60 MHz and then 25 MHz, every single build was signing off against
+20 ns. Lowering the advertised clock changed the datasheet and left the
+constraint untouched.
+
+The third attempt made that visible by failing cleanly instead of timing out.
+It finished in 93 minutes and reported:
+
+```
+Setup violations found in the following corners:
+  * nom_slow_1p08V_125C
+Hold violations found in the following corners:
+  * nom_fast_1p32V_m40C
+```
+
+DRC, LVS and antenna all passed, and so did max-slew and max-cap: the layout
+is manufacturable. Setup failed only in the slow corner and hold only in the
+fast corner, which is the signature of a design sitting just the wrong side
+of its constraint rather than one that is wildly off. At 1.08 V and 125 C the
+longest path does not land inside 20 ns; at typical and fast corners it does.
+That is a useful measurement -- it says the design is close to 50 MHz, not
+far from it.
+
+`CLOCK_PERIOD` is now `100` and `clock_hz` is `10000000`, so the constraint
+and the datasheet agree. Against the corner that actually failed this is a 5x
+relaxation, and the divisors come out exact: 10e6/115200 = 86.81 so `DIV 87`
+holds 115200 baud to +0.2%, a bit is 100 cycles at 100 kHz I2C so a quarter
+bit is exactly 25, and SPI `HALF 5` gives exactly 1 MHz. Every protocol still
+runs at its standard rate. The hold margins
+(`PL_RESIZER_HOLD_SLACK_MARGIN`, `GRT_RESIZER_HOLD_SLACK_MARGIN`) were
+doubled at the same time, which is what `src/config.json`'s own comments
+prescribe for fast-corner hold violations and which is nearly free when setup
+has this much slack.
+
+Per the competition FAQ there is no target frequency -- the right clock is the
+one that closes. 10 MHz is the constraint this submission signs off against;
+the slow-corner result above says there is real headroom above it, and
+raising `CLOCK_PERIOD` is a one-line experiment for anyone who wants to find
+where it actually lands.
 
 Instruction memory went from 512 words to 80 in the same pass. At 512 x 32 it
 was 16,384 flip-flops; at 80 x 32 it is 2,560, and the whole design dropped

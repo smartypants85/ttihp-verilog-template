@@ -9,9 +9,9 @@ was never designed for, which is the thing the competition actually asks for.
 | | |
 | --- | --- |
 | Post-synthesis | 14,184 cells, 3,769 flip-flops — about 44% of the nominal 8x4 budget |
-| Clock | 25 MHz (what the design closes; the demo board can supply it) |
+| Clock | 10 MHz (the constraint the slow corner closes at; see `docs/verification.md`) |
 | Threads | 4, sharing one two-stage pipeline |
-| Protocols demonstrated | UART 8N1 115200, SPI mode 0 ~1 MHz, I2C 100 kHz, UART+I2C concurrently, JTAG 625 kHz |
+| Protocols demonstrated | UART 8N1 115200, SPI mode 0 1 MHz, I2C 100 kHz, UART+I2C concurrently, JTAG 250 kHz |
 | Verification | Golden model, independent waveform decoders, gate-level co-simulation, cocotb in CI, bounded formal |
 
 ![architecture](docs/architecture.svg)

@@ -1,8 +1,8 @@
 ; Two protocols at once on one shared pipeline.
 ;
 ; Thread 0 transmits UART at 115200 baud on uio[0] while thread 1 drives a
-; 100 kHz I2C write on uio[1] and uio[2], both from a 25 MHz clock.  The two
-; have unrelated bit periods (217 and 248 cycles) and neither yields to the
+; 100 kHz I2C write on uio[1] and uio[2], both from a 10 MHz clock.  The two
+; have unrelated bit periods (87 and 100 cycles) and neither yields to the
 ; other, yet every edge of both lands exactly where it should -- because each
 ; thread schedules off its own deadline register rather than off wall-clock
 ; instruction counts.
@@ -13,10 +13,10 @@
 ; Written to fit 64 instructions so the whole program sits in instruction
 ; memory while that memory is still flip-flops rather than an SRAM macro.
 
-.equ DIV    217
-.equ Q      62
-.equ Q2     124              ; two quarter-bits
-.equ Q3     186              ; three quarter-bits
+.equ DIV    87
+.equ Q      25
+.equ Q2     50               ; two quarter-bits
+.equ Q3     75               ; three quarter-bits
 .equ TXPIN  16
 .equ SCLP   17
 .equ SDAP   18
