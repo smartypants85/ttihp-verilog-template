@@ -10,14 +10,14 @@ to code layout, spends instruction slots on waiting, and makes two concurrent
 protocols painful because each one's waiting steals from the other.
 
 TPE-1 makes timing a property of the data instead. Every thread carries a
-32-bit **deadline register** `D`, and I/O instructions act *at* `D` rather than
+16-bit **deadline register** `D`, and I/O instructions act *at* `D` rather than
 *now*:
 
 ```
     AT  #2          ; D = NOW + 2
     DRIVEI P0, 0    ; pin 0 goes low at cycle D, not when this issues
     IN  521         ; D = D + 521
-    DRIVE  P0, r1   ; next edge exactly 217 cycles after the last one
+    DRIVE  P0, r1   ; next edge exactly 521 cycles after the last one
 ```
 
 `IN` accumulates on `D`, never on `NOW`. A thread descheduled for fifty cycles
@@ -48,9 +48,9 @@ competition FAQ lists as a plus rather than a requirement:
 | `NOW` | 16 | Free-running cycle counter, starts at 0 when `rst_n` releases |
 | Threads | 4 | `T0`–`T3`; `T0` runs at reset, the rest are started by `SPAWN` |
 | `r0`–`r7` | 16 | Per thread, not shared |
-| `pc` | 12 | Per thread; 4096 instruction words |
-| `D` | 32 | Per thread deadline register |
-| `lr` | 12 | Per thread link register — calls are **one deep** in v1 |
+| `pc` | 7 | Per thread; 128 addressable, 80 words implemented |
+| `D` | 16 | Per thread deadline register; see the wrap limit below |
+| `lr` | 7 | Per thread link register — calls are **one deep** in v1 |
 | `Z`, `C` | 1 | Per thread flags |
 | Ports `P0`–`P7` | — | Each binds to one of 24 pins, with a one-deep event slot |
 | Shift engine | — | One, shared; `nbits`, bit order, half-bit divisor, clock port |
@@ -209,6 +209,13 @@ Worth stating plainly rather than discovering at review:
   deadline has passed, the edge fires late and nothing reports it. A sticky
   per-thread flag would turn silent drift into a diagnosable error and is the
   cheapest worthwhile addition to the ISA.
+* **The timebase wraps at 16 bits.** `NOW` and `D` are 16 bits and the
+  deadline comparator is a wrapping difference, so an event may be scheduled at
+  most **32,767 cycles ahead** — 3.3 ms at 10 MHz. Immediates are a full 16
+  bits, so `IN #40000` assembles cleanly, reads as already elapsed and fires
+  immediately. Long waits must be built from several shorter `IN` steps. A
+  wider timebase is cheap in flip-flops; the comparator is what makes 16 bits
+  work at all.
 * **One shift result latch.** Two threads cannot have shift operations in
   flight at once; the second blocks.
 
