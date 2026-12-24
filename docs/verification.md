@@ -67,7 +67,14 @@ PASS  jtag: gate netlist vs golden model       gate TAP == model TAP, 16 Shift-D
 ```
 
 Post-synthesis: **14,184 cells, 3,769 flip-flops**, with instruction memory as
-an SRAM macro — about 44% of the nominal budget for 8x4 tiles.
+80 x 32 behavioural flip-flops, not an SRAM macro.
+
+After place and route the hardened design is **27,448 cells excluding fill and
+tap, of which 3,729 are flip-flops**, at **34.5% utilisation** of the 8x4 tile
+area and 1,853,812 um of wire. Most of the gap between the two counts is hold
+repair: 7,150 of the placed cells are `dlygate4sd3` delay cells, which is what
+fixing fast-corner hold costs once setup has this much slack. DRC, LVS,
+antenna and the full Tiny Tapeout precheck all pass.
 
 ## The flexibility evidence
 
@@ -311,11 +318,23 @@ observable in the gate netlist.
 
 ## Known gaps
 
-- **No timing closure yet.** Nothing here says the design meets timing after
-  place and route. That is the next milestone.
-- **The instruction memory is still behavioural.** It synthesises to 16,384
-  flip-flops, which is why it must become an IHP SRAM macro; the interface is
-  already the one a single-port macro presents.
+- **Timing closes at 10 MHz, and only there.** The design now passes the full
+  flow and precheck against a 100 ns constraint. That is a conservative
+  sign-off, not a measured maximum: the 20 ns run described above missed setup
+  only in the slow corner and hold only in the fast corner, so the real ceiling
+  is above 10 MHz and has not been located.
+- **The instruction memory is still behavioural**, and is now 80 x 32. At
+  512 x 32 it was 16,384 flip-flops; at 80 x 32 it is 2,560, which is what made
+  place and route converge. The cost is a hard ceiling of 80 instructions per
+  program — the largest here is 64. An IHP SRAM macro is how this grows; the
+  interface is already the one a single-port macro presents, and
+  `docs/sram-integration.md` covers the swap.
+- **The timebase is 16 bits.** `NOW` and `D` are `TIME_W = 16`, and `dpass` is
+  a wrapping difference, so a deadline may be scheduled at most 32,767 cycles
+  ahead — 3.3 ms at 10 MHz. Immediates are a full 16 bits, so firmware can
+  express an `IN` past that horizon; it reads as already elapsed and fires
+  immediately. Nothing rejects it, which makes this the second candidate for a
+  diagnostic flag.
 - **`SHIN` results pass through one shared latch**, so two threads cannot have
   shift operations in flight simultaneously. The model enforces the same
   restriction, so they agree, but it is a real limitation.
