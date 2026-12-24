@@ -1,11 +1,16 @@
 # Instruction memory: replacing the behavioural model with an SRAM macro
 
-`src/tpe_imem.v` is 512 x 32 behavioural memory. It synthesises to **16,384
-flip-flops** and roughly 12,000 additional mux cells, which takes the design
-from 7,927 cells to over 30,000 — past the 8x4 budget on its own. So the SRAM
-macro is mandatory, not an optimisation. This note records what the swap needs;
-it has not been done, because it cannot be validated without the PDK and the
-LibreLane flow.
+`src/tpe_imem.v` is 80 x 32 behavioural memory, which synthesises to **2,560
+flip-flops**. It used to be 512 x 32: that was 16,384 flip-flops plus roughly
+12,000 mux cells, which took the design past 30,000 cells and past the 8x4
+budget on its own. Shrinking it to 80 words is what made place and route
+converge; the hardened design now sits at 34.5% utilisation.
+
+So the SRAM macro is no longer mandatory — it is how program capacity grows.
+80 words is a hard ceiling, and the largest program here is 64 instructions
+(`programs/concurrent.tpe`), so the headroom is 16 words. Anything bigger needs
+this swap. It has not been done, because it cannot be validated without the PDK
+and the LibreLane flow.
 
 ## Why the interface is already right
 
@@ -28,12 +33,12 @@ round: stage F drives the address, stage X consumes the data. Nothing in
    rather than this file for the macro's actual port names — they are not
    guessed here on purpose.
 
-2. **Match the geometry.** 512 x 32 may not be a stock size. Two narrower
-   macros side by side are fine; the FAQ confirms there is no limit on the
-   number of macros beyond area. If only a 1024-deep part exists, take it and
-   raise `IMEM_WORDS` in `tools/tpe_isa.py` to match — the assembler already
-   enforces the limit and the largest shipped program is 51 instructions, so
-   there is enormous headroom either way.
+2. **Match the geometry.** Take whatever depth is stock rather than sizing to
+   the current 80 words. Two narrower macros side by side are fine; the FAQ
+   confirms there is no limit on the number of macros beyond area. Whatever
+   depth lands, raise `IMEM_WORDS` in `tools/tpe_isa.py` and `DEPTH` on the
+   `tpe_imem` instance in `tt_um_smartypants85_tpe1.v` to match, and widen
+   `PC_W` (currently 7) with it — the assembler already enforces the limit.
 
 3. **Keep `ExtendPowerStripes`.** This is the documented landmine. The power
    grid generator cuts its stripes around macros, which can leave the macro
