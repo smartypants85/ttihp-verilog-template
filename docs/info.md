@@ -9,7 +9,7 @@ designed for.
 The idea it is built around is that **timing is program data, not hardware
 structure**. PIO state machines and PRU cores hit protocol timing by counting
 instructions — delay slots, NOP padding, busy-wait loops. TPE-1 instead gives
-each of its four hardware threads a 24-bit *deadline register* `D`, and timed
+each of its four hardware threads a 16-bit *deadline register* `D`, and timed
 instructions act at `D` rather than now:
 
 ```
