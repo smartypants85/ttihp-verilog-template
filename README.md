@@ -100,8 +100,11 @@ would. Early on, the UART receiver counted start bits correctly and decoded
 every byte as zero — a test that only asked "did it receive something" would
 have passed.
 
-Eight RTL bugs and three flow bugs are written up with the method that caught
-each one. Three of the last four were invisible to every single-threaded test;
+Eight RTL bugs are written up with the method that caught each one, along with
+the two flow failures that stopped the first layout attempts: lint treated as a
+hard error, and an unachievable clock constraint set in a different file from
+the one that advertises it. Three of the last four RTL bugs were invisible to
+every single-threaded test;
 one of them — an edge landing at `D` plus a contention-dependent latency —
 broke the architecture's central claim and was caught only by gate-level
 co-simulation of the concurrent program.
