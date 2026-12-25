@@ -242,6 +242,9 @@ else.
   cycle by cycle from reset only got a few cycles deep. The deadline unit was split into
   its own module so it could be proved by itself.
 
+## Please Read
+- To the workers at Jane Street Hardware, please give me a shirt. I would really appreciate it 🙏🙏
+
 ## AI assistance
 
 The competition asks how you used AI tools. I developed this design with Claude
