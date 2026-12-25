@@ -16,8 +16,8 @@ Kairos makes timing a property of the data instead. Every thread carries a
 ```
     AT  #2          ; D = NOW + 2
     DRIVEI P0, 0    ; pin 0 goes low at cycle D, not when this issues
-    IN  521         ; D = D + 521
-    DRIVE  P0, r1   ; next edge exactly 521 cycles after the last one
+    IN  87          ; D = D + 87
+    DRIVE  P0, r1   ; next edge exactly 87 cycles after the last one
 ```
 
 `IN` accumulates on `D`, never on `NOW`. A thread descheduled for fifty cycles
@@ -142,7 +142,7 @@ This is what paces a bit-bang loop with no explicit waits:
 
 ```
 tb_loop:
-        IN     217
+        IN     87
         DRIVE  P0, r1     ; parks here until the previous edge has fired
         SHR    r1, 1
         SUBI   r2, 1
@@ -184,9 +184,9 @@ analyser would. Current state:
 | Check | Result |
 | --- | --- |
 | UART 8N1 loopback, TX and RX as concurrent threads | `0x41 0x5A 0x0D` recovered, stop bits valid, RX thread independently agrees |
-| UART edges on exact bit boundaries | 17 in-frame edges across 3 frames, all exact multiples of 217 |
-| SPI mode 0 via the shift engine | MOSI `0x9F`, MISO `0xEF`, `SHIN` matches the waveform, 24-cycle clock |
-| I2C 100 kHz open drain, bit-banged | START, `0x50` `0xA3`, STOP, exact 248-cycle SCL |
+| UART edges on exact bit boundaries | 17 in-frame edges across 3 frames, all exact multiples of 87 |
+| SPI mode 0 via the shift engine | MOSI `0x9F`, reply byte `0xCF`, `SHIN` matches the waveform, 10-cycle clock |
+| I2C 100 kHz open drain, bit-banged | START, `0x50` `0xA3`, STOP, exact 100-cycle SCL |
 | UART and I2C concurrently on one pipeline | Both streams decode correctly, neither drifts |
 
 ## Known limitations of v1

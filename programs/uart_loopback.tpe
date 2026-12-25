@@ -51,7 +51,7 @@ rx_thread:
         MOVI  r7, 0x80
         MOVI  r6, 0
 rx_byte:
-        TMOUT  20000                   ; 0.8 ms at 25 MHz; must stay under
+        TMOUT  20000                   ; 2 ms at 10 MHz; must stay under
                                        ; 32767, half the timebase range
         EDGE   P1, r3, FALL            ; start bit edge; D is set to that cycle
         BCS    rx_done                 ; carry means the timeout fired

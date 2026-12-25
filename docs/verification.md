@@ -65,8 +65,8 @@ register, and it is what the co-simulation checks.
 ```
 PASS  uart 8N1 loopback, tx and rx threads     0x41 0x5A 0x0D, stop bits ok
 PASS  uart edges on exact bit boundaries       17 in-frame edges across 3 frames
-PASS  spi mode 0 via the shift engine          MOSI 0x9F, MISO 0xEF, 24-cycle clock
-PASS  i2c 100 kHz open drain                   START, 0x50 0xA3, STOP, exact 248-cycle SCL
+PASS  spi mode 0 via the shift engine          MOSI 0x9F, reply 0xCF, 10-cycle clock
+PASS  i2c 100 kHz open drain                   START, 0x50 0xA3, STOP, exact 100-cycle SCL
 PASS  uart and i2c concurrently                both decode, neither drifts
 PASS  jtag: a protocol the chip never knew     legal TAP traversal, 16 Shift-DR clocks, 40-cycle TCK
 
@@ -287,7 +287,7 @@ has this much slack.
 Per the competition FAQ there is no target frequency -- the right clock is the
 one that closes. 10 MHz is the constraint this submission signs off against;
 the slow-corner result above says there is real headroom above it, and
-raising `CLOCK_PERIOD` is a one-line experiment for anyone who wants to find
+lowering `CLOCK_PERIOD` is a one-line experiment for anyone who wants to find
 where it actually lands.
 
 Instruction memory went from 512 words to 80 in the same pass. At 512 x 32 it

@@ -15,8 +15,8 @@ instructions act at `D` rather than now:
 ```
     AT  #2          ; D = NOW + 2
     DRIVEI P0, 0    ; pin goes low at cycle D
-    IN  521         ; D = D + 521
-    DRIVE  P0, r1   ; next edge exactly 521 cycles after the last one
+    IN  87          ; D = D + 87
+    DRIVE  P0, r1   ; next edge exactly 87 cycles after the last one
 ```
 
 `IN` accumulates on `D`, never on the current cycle, so scheduling delay never

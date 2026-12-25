@@ -26,8 +26,8 @@ Kairos gives each thread a **deadline register** `D`. Timed instructions act at
 ```asm
     AT  #2          ; D = NOW + 2
     DRIVEI P0, 0    ; pin 0 goes low at cycle D, not when this issues
-    IN  521         ; D = D + 521
-    DRIVE  P0, r1   ; next edge exactly 521 cycles after the last one
+    IN  87          ; D = D + 87
+    DRIVE  P0, r1   ; next edge exactly 87 cycles after the last one
 ```
 
 `IN` accumulates on `D`, never on `NOW`. A thread descheduled for fifty cycles
@@ -67,8 +67,8 @@ whatever the pipeline was doing in between. That separation is what
 | Program | Protocol | Evidence |
 | --- | --- | --- |
 | `uart_loopback.tpe` | UART 8N1, 115200 baud | TX and RX as concurrent threads over one wire; 17 in-frame edges on exact bit boundaries |
-| `spi_master.tpe` | SPI mode 0, 1 MHz | Through the shift engine; MOSI `0x9F`, MISO `0xEF`, 24-cycle clock |
-| `i2c_master.tpe` | I2C, 100 kHz | Bit-banged open drain; START, `0x50 0xA3`, STOP, exact 248-cycle SCL |
+| `spi_master.tpe` | SPI mode 0, 1 MHz | Through the shift engine; MOSI `0x9F`, reply byte `0xCF`, 10-cycle clock |
+| `i2c_master.tpe` | I2C, 100 kHz | Bit-banged open drain; START, `0x50 0xA3`, STOP, exact 100-cycle SCL |
 | `concurrent.tpe` | UART + I2C together | Both decode from one pipeline, neither drifts |
 | `jtag_idcode.tpe` | JTAG TAP + DR scan | **Written after the RTL froze** — see below |
 
