@@ -53,6 +53,15 @@ Three things follow at no extra hardware cost:
 
 Full instruction set: [`docs/isa.md`](docs/isa.md).
 
+## Architecture
+
+![TPE-1 block diagram: an SPI loader feeding 80x32 instruction memory, four thread contexts through a two-stage fetch/execute pipeline, and deadline comparators arming pending action slots that drive the pin fabric](docs/architecture.svg)
+
+The deadline unit is the part worth looking at. `X` only *arms* a pending
+action slot; the hardware fires it when `NOW == D`, so the edge lands at `D`
+whatever the pipeline was doing in between. That separation is what
+`formal/timing.sby` proves, and it is why a descheduled thread cannot drift.
+
 ## What it demonstrates
 
 | Program | Protocol | Evidence |

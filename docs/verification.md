@@ -13,6 +13,17 @@ simulated is the **post-synthesis gate netlist**, not the RTL, so every result
 below is a gate-level simulation — which the competition FAQ recommends, and
 which catches synthesis and tool errors that RTL simulation cannot.
 
+## What is being verified
+
+![TPE-1 block diagram: an SPI loader feeding 80x32 instruction memory, four thread contexts through a two-stage fetch/execute pipeline, and deadline comparators arming pending action slots that drive the pin fabric](architecture.svg)
+
+One path in that diagram carries the architecture's central claim: a timed
+instruction in `X` arms a pending action slot, and hardware — not the
+pipeline — fires it when `NOW == D`. Every layer below exists to check that
+path. The golden model defines what it should do, the decoders check the
+waveform a real device would see, co-simulation checks it under thread
+contention, and formal checks it for instruction streams nobody wrote.
+
 ## The four layers
 
 | Layer | What it is | What it catches |
