@@ -32,7 +32,7 @@ contention, and formal checks it for instruction streams nobody wrote.
 | Waveform decoders | `tools/verify.py` — UART, SPI and I2C decoders that read only pin traces | Timing that is wrong in a way a real device would notice |
 | Gate-level co-simulation | `tools/netsim/` — yosys netlist compiled to C, run against the model | Synthesis bugs, and anything that only appears under thread contention |
 | cocotb in CI | `test/test.py`, runs on icarus | Regressions, and tests the judges can run themselves |
-| Formal (SymbiYosys + z3) | `formal/timing.sby`, with `imem_data` unconstrained | The timing property across *arbitrary* instruction streams, not just the shipped programs |
+| Formal (SymbiYosys + z3) | `formal/timing.sby`, run on the deadline unit with its inputs unconstrained after reset | Deadline bugs that the shipped programs never trigger |
 
 The decoders matter more than their size suggests. They know nothing about the
 programs that produced a waveform; they recover bytes the way a logic analyser
@@ -106,12 +106,13 @@ N+1 bits.
 
 ## Formal verification
 
-`formal/timing.sby` checks the deadline mechanism with SymbiYosys and z3.
-`imem_data` is left **unconstrained**, so results hold for every possible
-instruction stream rather than the five programs that ship here — that is the
-quantifier the architecture's central claim needs.
+`formal/timing.sby` proves the deadline mechanism with SymbiYosys and z3. It
+runs on `tpe_deadline.v`, which holds the timebase, the deadline registers and
+the pending pin actions. Apart from one cycle of reset, every input to that
+module is **unconstrained**, so the result does not depend on which program is
+running.
 
-Four properties, in `tpe_core.v` under `ifdef FORMAL`:
+Five properties, in `tpe_deadline.v` under `ifdef FORMAL`:
 
 1. **No early fire.** A pin action whose deadline has not arrived is still
    pending next cycle.
@@ -120,8 +121,11 @@ Four properties, in `tpe_core.v` under `ifdef FORMAL`:
 3. **Deadline stability.** While an action is pending, its deadline cannot
    move. Without this, 1 and 2 would be vacuous.
 4. **Target stability.** Nor can the pin it targets.
+5. **Fire is exactly pending and due.** Stated so that 1 and 2 cannot be
+   satisfied by a fire signal that never asserts.
 
-This found a bug that no simulation did: **`SPAWN` wrote `pcr`, `dlr` and
+An earlier version of these checks ran on the whole core with `imem_data`
+unconstrained, and it found a bug that no simulation did: **`SPAWN` wrote `pcr`, `dlr` and
 `tst` unconditionally**, so spawning a thread that already had a pin action
 armed retargeted that thread's deadline and moved an edge that was supposed to
 be exact. No shipped program does this — every `SPAWN` here targets a halted
@@ -136,25 +140,20 @@ thread simultaneously parked on an edge, which no program can produce. Those
 counterexamples were artefacts of the harness, not bugs in the design.
 Modelling one cycle of reset fixed it.
 
-**Honest status, precisely.** k-induction does not converge on the full core
-(1,195 flip-flops plus a free 32-bit input every cycle): a `mode prove` run was
-still working after ten minutes with no result. Bounded model checking from
-reset clears steps 0, 1 and 2; step 3 was still unresolved in z3 after 25
-minutes and was abandoned.
+**What is proved, and what is not.** On the whole core, k-induction did not
+converge (1,195 flip-flops plus a free 32-bit input every cycle): a `mode prove`
+run was still working after ten minutes with no result. Bounded model checking
+from reset cleared steps 0, 1 and 2, and step 3 was abandoned after 25 minutes.
 
-So the formal layer today is: **a harness that explores arbitrary instruction
-streams and found a real bug** (the `SPAWN` defect above), plus a shallow
-bounded check that the four properties hold for the first three cycles out of
-reset. That is genuinely useful and genuinely limited, and it should not be
-described as a proof of the timing property.
+The fix was structural rather than more compute. The deadline mechanism was
+factored into its own module, `tpe_deadline.v`, which the core instantiates.
+On that module both the base case and the induction step pass in seconds, so
+the five properties hold for an unbounded number of cycles.
 
-The fix is structural rather than more compute. The properties concern the
-pending-action mechanism — `pend`, `dlr`, `ppin` and one comparator per thread
-— which is a few dozen flip-flops. Factoring that into its own module, with the
-core instantiating it, would shrink the state space enough for unbounded
-k-induction to close in seconds. That is the right next step and the reason the
-mechanism is already written as a self-contained set of registers rather than
-being scattered through the execute stage.
+The proof covers the deadline unit, not the whole core. Properties 3 and 4 rely
+on the core not rewriting a deadline or re-arming a slot while an action is
+pending. The core does this by parking the thread, and that part is checked by
+simulation and co-simulation rather than proved.
 
 ## What the layers actually caught
 
@@ -354,9 +353,9 @@ observable in the gate netlist.
   enough once another thread is competing for issue slots. A sticky
   missed-deadline flag would make this a diagnosable error rather than silent
   drift, and is the first thing worth adding.
-- **Formal is bounded, not unbounded.** See the formal section above: BMC from
-  reset, shallow depth, because k-induction does not converge on the whole
-  core. Factoring out the deadline mechanism would fix this.
+- **The formal proof covers the deadline unit, not the whole core.** See the
+  formal section above: k-induction does not converge on the whole core, so how
+  the core drives the deadline unit is tested rather than proved.
 
 ## AI assistance
 
