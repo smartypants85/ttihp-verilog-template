@@ -1,16 +1,18 @@
 ## How it works
 
-Kairos is a protocol emulator: a small machine whose instruction set is built
-for reading pins, writing pins and hitting timing precisely enough to
-implement a real protocol in firmware rather than in fixed logic. UART, SPI
-and I2C are programs, not blocks, so the chip can run protocols it was never
-designed for.
+Chips talk to each other over wires, and each kind of conversation has its own rules
+called a protocol. Kairos is a chip that can learn different protocols. You load a small
+program that tells it when to read its pins and when to change them. UART, SPI and I2C
+are all programs, and none of them are built into the hardware, so the chip can also run
+protocols it was never designed for.
 
-The idea it is built around is that **timing is program data, not hardware
-structure**. PIO state machines and PRU cores hit protocol timing by counting
-instructions — delay slots, NOP padding, busy-wait loops. Kairos instead gives
-each of its four hardware threads a 16-bit *deadline register* `D`, and timed
-instructions act at `D` rather than now:
+Protocols only work if each pin changes at exactly the right moment. PIO state machines
+and PRU cores (two well-known designs for this job) get there by counting instructions,
+which means adding delays and instructions that do nothing. That's like timing an egg by
+counting out loud. Kairos looks at a clock instead. A counter called `NOW` goes up by one
+every clock cycle, and each of the four hardware threads (programs running side by side)
+has a 16-bit *deadline register* called `D`. A timed instruction happens when `NOW`
+reaches `D`:
 
 ```
     AT  #2          ; D = NOW + 2
@@ -19,51 +21,52 @@ instructions act at `D` rather than now:
     DRIVE  P0, r1   ; next edge exactly 87 cycles after the last one
 ```
 
-`IN` accumulates on `D`, never on the current cycle, so scheduling delay never
-accumulates into timing error. A thread descheduled for fifty cycles still
-places its next edge at the originally intended absolute cycle.
+`IN` adds to the last deadline, not to the current time, so small delays can't add up. If
+a thread gets paused for fifty cycles, its next edge (the moment a pin changes) still
+lands on the cycle it was supposed to.
 
-Three things follow at no extra hardware cost:
+This gives you three things without any extra hardware:
 
-- **Concurrency.** Threads park instead of spinning, so a 115200-baud UART and
-  a 100 kHz I2C bus share one pipeline with unrelated bit periods and neither
+- **Two protocols at once.** A waiting thread parks, so it doesn't use up any instruction
+  slots. A 115200-baud UART and a 100 kHz I2C bus can share the chip, and neither one
   drifts.
-- **Controller and target roles from one primitive.** A controller drives edges
-  at chosen cycles; a target waits on an external edge and timestamps it, with
-  `D` set to the edge's own cycle so the reply can be scheduled relative to it.
-- **A provable timing property.** "A timed event scheduled for cycle T reaches
-  its pad at exactly T, for every program and every thread interleaving" is a
-  formal statement rather than a test case.
+- **It can start a conversation or answer one.** A controller picks the cycles when its
+  pins change. A target waits for the other chip to change a pin, and `D` is set to the
+  exact cycle that happened, so the reply is timed from there.
+- **The timing can be proved with math.** The claim is: "A timed event scheduled for cycle
+  T reaches its pad at exactly T, for every program and every thread interleaving." The
+  thread has to schedule the event before cycle T arrives. The part of the chip that
+  handles deadlines has a formal proof.
 
-Four threads share a two-stage pipeline. Instruction memory is a synchronous
-read, so a thread already in the execute stage is masked out of fetch
-selection; with two or more runnable threads round-robin fills every slot. A
-lone runnable thread issues every other cycle, which costs nothing, because
-protocol timing comes from `D` and not from how many cycles the arithmetic
-between two edges happened to take.
+The four threads share a two-stage pipeline, which works like a small assembly line. One
+stage fetches an instruction and the other carries it out. Threads take turns, and a
+thread can't be in both stages at once. With two or more threads running, every slot gets
+used. A thread running alone gets every other cycle. That doesn't change when its pins
+move, because the timing comes from `D`, as long as it sets up each change before the
+deadline.
 
-A shared shift engine serialises or deserialises up to 16 bits with a
-generated clock, which makes an SPI byte two instructions. The same waveform
-can also be bit-banged from timed port events — both paths are exercised in
-the test suite.
+There's also a shift engine, a helper that sends or receives up to 16 bits by itself and
+makes the clock signal that goes with them. With it, sending an SPI byte takes two
+instructions. A program can also make the same signal by changing the pins one at a time,
+and the tests cover both ways.
 
-`docs/isa.md` is the full instruction-set reference.
+`docs/isa.md` lists every instruction, and `docs/glossary.md` explains the chip words.
 
 ## How to test
 
-Programs are loaded over a simple SPI target on the dedicated inputs:
+You load a program over three input pins, using SPI:
 
-1. Hold `LOAD_CS` (`ui[2]`) low.
-2. Clock 32-bit instruction words in MSB first on the rising edge of
-   `LOAD_SCK` (`ui[0]`), data on `LOAD_MOSI` (`ui[1]`). Words land at
-   consecutive addresses from zero.
-3. Release `LOAD_CS`. The core starts at address 0.
+1. Hold `LOAD_CS` (`ui[2]`) low. This tells the chip a program is coming.
+2. Send each 32-bit instruction on `LOAD_MOSI` (`ui[1]`), biggest bit first. The chip reads
+   one bit each time `LOAD_SCK` (`ui[0]`) goes from low to high. The first instruction goes
+   to address 0, the next one to address 1, and so on.
+3. Let `LOAD_CS` go high. The program starts from address 0.
 
-Tiny Tapeout powers a deselected design down and it loses all state, so the
-host reloads after every reselect. The RP2350 on the demo board is the
-intended host.
+Many designs share one Tiny Tapeout chip, and a design is powered off when it isn't
+selected. It forgets its program, so you have to reload it every time you select it again.
+The RP2350 on the demo board is meant to do this.
 
-Assemble a program and inspect what it should produce:
+To see what a program should do without a chip, run it on the simulator:
 
 ```
 cd tools
@@ -71,26 +74,26 @@ python3 -I ../tools/tpe_sim.py ../programs/uart_loopback.tpe
 python3 -I verify.py
 ```
 
-`verify.py` runs the golden-model simulator and decodes its pin waveforms with
-protocol decoders that know nothing about the programs, the way a logic
-analyser would. Four demo programs ship in `programs/`:
+`verify.py` runs a Python version of the chip and records what the pins do. Then it reads
+the bytes back from that recording without knowing anything about the program, the way a
+logic analyser would. Five demo programs come in `programs/`:
 
-| Program | What it exercises |
+| Program | What it does |
 | --- | --- |
-| `uart_loopback.tpe` | UART 8N1 at 115200 baud, transmit and receive as concurrent threads over one wire on `uio[0]` |
+| `uart_loopback.tpe` | UART 8N1 at 115200 baud; one thread sends and another receives over one wire on `uio[0]` |
 | `spi_master.tpe` | SPI mode 0 at 1 MHz through the shift engine, on `uo[0..2]` with MISO on `ui[3]` |
-| `i2c_master.tpe` | I2C at 100 kHz, bit-banged open drain on `uio[1]` and `uio[2]` |
-| `concurrent.tpe` | UART and I2C running simultaneously on one pipeline |
-| `jtag_idcode.tpe` | JTAG TAP traversal and a DR scan — written after the RTL froze, on the same pins as the SPI program |
+| `i2c_master.tpe` | I2C at 100 kHz on `uio[1]` and `uio[2]`; the program makes every edge itself, on open-drain pins |
+| `concurrent.tpe` | UART and I2C running at the same time |
+| `jtag_idcode.tpe` | Steps through JTAG's states and reads a data register; written after the hardware was frozen, on the same pins as the SPI program |
 
 ## External hardware
 
-- **I2C needs pull-up resistors** on `uio[1]` (SCL) and `uio[2]` (SDA). The
-  chip's pins are digital only, so open-drain pull-ups go on a Pmod. 4.7k to
-  3.3V is the usual choice for 100 kHz.
-- **Nothing else is required.** UART and SPI drive push-pull and need no
-  external parts beyond whatever they talk to.
-- **If you need tight clock accuracy**, drive the clock pin from a dedicated
-  oscillator rather than the demo board. The board's frequency is only as good
-  as its crystal — one measured board ran +92 ppm — which matters for
-  protocols with a stated tolerance.
+- **I2C needs two pull-up resistors**, on `uio[1]` (SCL) and `uio[2]` (SDA). I2C chips only
+  pull a wire low or let go of it, and the resistor is what brings it back up. The chip's
+  pins are digital only, so the resistors go on a Pmod (a small add-on board). The usual
+  choice for 100 kHz is 4.7k connected to 3.3V.
+- **UART and SPI don't need any extra parts** besides whatever they're talking to.
+- **If you need a very accurate clock**, connect a dedicated oscillator to the clock pin
+  instead of using the demo board's clock. The board is only as accurate as its crystal. One
+  measured board ran 92 parts per million fast, which matters for protocols with a strict
+  limit.

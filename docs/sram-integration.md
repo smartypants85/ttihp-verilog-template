@@ -1,71 +1,80 @@
-# Instruction memory: replacing the behavioural model with an SRAM macro
+# Giving Kairos more program memory
 
-`src/tpe_imem.v` is 80 x 32 behavioural memory, which synthesises to **2,560
-flip-flops**. It used to be 512 x 32: that was 16,384 flip-flops plus roughly
-12,000 mux cells, which took the design past 30,000 cells and past the 8x4
-budget on its own. Shrinking it to 80 words is what made place and route
-converge; the hardened design now sits at 34.5% utilisation.
+Right now a program can be at most 80 instructions long. This page explains why, and what it
+would take to raise the limit. Nothing here is needed for the current chip to work. If you hit
+a word you don't know, look in the [glossary](glossary.md).
 
-So the SRAM macro is no longer mandatory — it is how program capacity grows.
-80 words is a hard ceiling, and the largest program here is 64 instructions
-(`programs/concurrent.tpe`), so the headroom is 16 words. Anything bigger needs
-this swap. It has not been done, because it cannot be validated without the PDK
-and the LibreLane flow.
+## Why it's 80
 
-## Why the interface is already right
+The program is stored in `src/tpe_imem.v`, which holds 80 instructions of 32 bits each. It's
+built from flip-flops, and one flip-flop stores one bit. 80 x 32 is **2,560 flip-flops**.
 
-`tpe_imem` presents exactly what a single-port macro gives:
+It used to hold 512 instructions. That took 16,384 flip-flops, plus roughly 12,000 more cells
+(muxes) just to pick which one to read. The design went past 30,000 cells, and the memory
+alone was over the 8x4 tile budget. Shrinking it to 80 is what let the layout tools finish. The
+finished layout now fills 34.5% of its area.
 
-- address registered, data valid one cycle later
-- no combinational read path
-- one write port, used only by the loader
+The largest program here is 64 instructions (`programs/concurrent.tpe`), so there are 16 to
+spare. Anything longer than 80 needs a different kind of memory.
 
-The core's two-stage pipeline exists *because* of this, not the other way
-round: stage F drives the address, stage X consumes the data. Nothing in
-`tpe_core.v` has to change when the macro goes in. The swap is confined to
-`tpe_imem.v` and the LibreLane configuration.
+That would be an **SRAM macro**, a ready-made memory block from the factory. It fits far more
+bits in the same space than flip-flops do. The swap hasn't been done, because it can't be
+tested without the factory's design kit (the PDK) and the layout tools (LibreLane).
 
-## What the swap needs
+## Why the rest of the chip is ready for it
 
-1. **Pick the macro.** The IHP CMOS5L SRAM macros ship with the PDK; Tiny
-   Tapeout has a CMOS5L SRAM example, and Ken Pettit has written a walkthrough
-   covering the RTL, LibreLane config, Metal4 power and sign-off. Follow that
-   rather than this file for the macro's actual port names — they are not
-   guessed here on purpose.
+`tpe_imem` already behaves the way a single-port SRAM macro does:
 
-2. **Match the geometry.** Take whatever depth is stock rather than sizing to
-   the current 80 words. Two narrower macros side by side are fine; the FAQ
-   confirms there is no limit on the number of macros beyond area. Whatever
-   depth lands, raise `IMEM_WORDS` in `tools/tpe_isa.py` and `DEPTH` on the
-   `tpe_imem` instance in `tt_um_smartypants85_kairos.v` to match, and widen
-   `PC_W` (currently 7) with it — the assembler already enforces the limit.
+- You give it an address, and the data comes out one cycle later.
+- There's no way to get the data in the same cycle.
+- Only the program loader writes to it, through one write port.
 
-3. **Keep `ExtendPowerStripes`.** This is the documented landmine. The power
-   grid generator cuts its stripes around macros, which can leave the macro
-   unpowered or fail precheck on power pins. Tiny Tapeout's CMOS5L SRAM example
-   has an `ExtendPowerStripes` step that fixes it. A custom `pdn_cfg.tcl` is
-   fine but still needs that step.
+The chip has a two-stage pipeline *because* of this. Stage F sends the address and stage X uses
+the data one cycle later. The logic in `tpe_core.v` doesn't have to change. The work is in
+`tpe_imem.v` and the LibreLane settings, plus the size numbers in step 2 below.
 
-4. **Do not patch only the LEF.** The chip's top level places vias wherever the
-   LEF says the power pins are, so a LEF that disagrees with the GDS can leave
-   the design unpowered while passing precheck. The FAQ asks specifically that
-   you don't.
+## How to do the swap
 
-5. **Check afterwards.** LVS must match, and the IR-drop report must show every
-   VPWR and VGND shape connected. Magic DRC errors *inside* the macro are
-   expected and fine — sign-off uses KLayout, and making Magic DRC non-fatal is
-   acceptable while every marker sits inside the macro.
+These steps are for someone doing the layout work, so they're more technical.
 
-## Keeping verification working across the swap
+1. **Pick the macro.** The IHP CMOS5L SRAM macros come with the PDK. Tiny Tapeout has a CMOS5L
+   SRAM example, and Ken Pettit wrote a walkthrough that covers the RTL, the LibreLane settings,
+   Metal4 power and the final checks. Get the macro's real port names from there. This page
+   leaves them out on purpose, because they would be guesses.
 
-The gate-level simulator blackboxes `tpe_imem` and models the memory in C, so
-`tools/netsim/` keeps working with a macro in place — it never depended on the
-behavioural Verilog. `tools/netsim/build.sh` writes the blackbox stub itself.
+2. **Match the size.** Use whatever standard depth the macro comes in, instead of trying to get
+   exactly 80. Two narrower macros side by side are fine. The FAQ says the only limit on the
+   number of macros is area. Then update three numbers to match the new depth:
+   - `IMEM_WORDS` in `tools/tpe_isa.py` (the assembler already enforces this limit)
+   - `DEPTH` on the `tpe_imem` instance in `tt_um_smartypants85_kairos.v`
+   - `PC_W`, the number of bits in an address, which is 7 now
 
-For cocotb, gate-level runs pull in the PDK cell models through
-`test/Makefile`'s `GATES=yes` path, which already handles the macro.
+3. **Keep the `ExtendPowerStripes` step.** This is the known trap. The tool that draws the power
+   wires cuts them around macros. That can leave the macro with no power, or fail precheck on the
+   power pins. Tiny Tapeout's CMOS5L SRAM example has an `ExtendPowerStripes` step that fixes it.
+   A custom `pdn_cfg.tcl` is fine, but it still needs that step.
 
-The one thing to re-check after the swap is **reset**: the macro's contents are
-undefined at power-up, and the loader must have written a program before the
-core runs. `running` is held low until `LOAD_CS` rises, which covers it, and
-`test_reset_is_clean` in `test/test.py` asserts nothing is driven before then.
+4. **Don't change only the LEF.** The LEF is a short summary of the macro that says where its
+   power pins are. The GDS is the real drawing. The top level of the chip connects power wherever
+   the LEF says, so if the two disagree, the design can have no power and still pass precheck. The
+   FAQ specifically asks people not to do this.
+
+5. **Check it afterwards.** LVS (the check that the layout matches the netlist) has to pass. The
+   IR-drop report, which shows how power spreads through the chip, has to show every VPWR and VGND
+   shape connected. The Magic tool will report drawing-rule (DRC) errors *inside* the macro, and
+   that's expected. The final check uses KLayout. It's fine to let the build continue past Magic's
+   DRC errors as long as every one of them is inside the macro.
+
+## Keeping the tests working
+
+The gate-level simulator in `tools/netsim/` treats `tpe_imem` as a black box and does the memory
+part in C. It never used the flip-flop version, so it keeps working after the swap.
+`tools/netsim/build.sh` makes the black box by itself.
+
+The cocotb tests can also run on the finished gates. The `GATES=yes` option in `test/Makefile`
+loads the simulation models that come with the PDK, and it already handles the macro.
+
+The one thing to check again is **reset**. An SRAM macro holds random values when it powers up, so
+a program has to be loaded before the chip starts running. The `running` signal takes care of this
+by staying low until `LOAD_CS` goes high. The test `test_reset_is_clean` in `test/test.py` checks
+that none of the two-way pins (`uio`) are driven after reset.

@@ -1,47 +1,62 @@
-# Sample testbench for a Tiny Tapeout project
+# Tests
 
-This is a sample testbench for a Tiny Tapeout project. It uses [cocotb](https://docs.cocotb.org/en/stable/) to drive the DUT and check the outputs.
-See below to get started or for more information, check the [website](https://tinytapeout.com/hdl/testing/).
+These tests load real programs into a simulated Kairos and check what its pins do. They use
+[cocotb](https://docs.cocotb.org/en/stable/), which lets you write chip tests in Python.
+GitHub runs them automatically after every push.
 
-## Setting up
+There are five tests in `test.py`:
 
-1. Edit [Makefile](Makefile) and modify `PROJECT_SOURCES` to point to your Verilog files.
-2. Edit [tb.v](tb.v) and replace `tt_um_example` with your module name.
+| Test | What it checks |
+| --- | --- |
+| `test_uart_loopback` | UART sends the right bytes, and every edge lands exactly on time |
+| `test_i2c` | I2C sends the right bytes with an exact 100-cycle clock |
+| `test_spi` | SPI works through the shift engine |
+| `test_concurrent` | UART and I2C run at the same time and the UART edges stay on time |
+| `test_reset_is_clean` | The chip isn't driving any of its two-way pins (`uio`) after reset |
 
-## How to run
+`tb.v` is the small Verilog file that connects the tests to the chip. `Makefile` lists the
+chip's source files.
 
-To run the RTL simulation:
+## How to run them
+
+You need the Icarus Verilog simulator (`iverilog`) and the Python packages in
+`requirements.txt`:
 
 ```sh
+pip install -r requirements.txt
 make -B
 ```
 
-To run gatelevel simulation, first harden your project and copy `../runs/wokwi/results/final/verilog/gl/{your_module_name}.v` to `gate_level_netlist.v`.
-
-Then run:
+That tests the RTL, which is the chip written as code. You can also test the finished gates (the
+actual cells that go in the layout). Build the layout first, then copy
+`../runs/wokwi/results/final/verilog/gl/{your_module_name}.v` to `gate_level_netlist.v`. The module
+name is `tt_um_smartypants85_kairos`. Then run:
 
 ```sh
 make -B GATES=yes
 ```
 
-If you wish to save the waveform in VCD format instead of FST format, edit tb.v to use `$dumpfile("tb.vcd");` and then run:
+## How to look at the signals
 
-```sh
-make -B FST=
-```
-
-This will generate `tb.vcd` instead of `tb.fst`.
-
-## How to view the waveform file
-
-Using GTKWave
+Each run saves a recording of every signal in `tb.fst`. To open it in GTKWave:
 
 ```sh
 gtkwave tb.fst tb.gtkw
 ```
 
-Using Surfer
+Or in Surfer:
 
 ```sh
 surfer tb.fst
 ```
+
+If you want the recording in VCD format instead, change `tb.v` to use `$dumpfile("tb.vcd");` and
+run:
+
+```sh
+make -B FST=
+```
+
+That makes `tb.vcd` instead of `tb.fst`.
+
+For more background, see Tiny Tapeout's [testing guide](https://tinytapeout.com/hdl/testing/).
