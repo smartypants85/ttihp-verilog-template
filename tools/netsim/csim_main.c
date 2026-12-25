@@ -1,4 +1,4 @@
-/* Gate-level co-simulation harness for TPE-1.
+/* Gate-level co-simulation harness for Kairos.
  *
  * Drives the post-synthesis netlist exactly as the demo board would: holds
  * reset, clocks a program in through the real SPI loader (so the loader is

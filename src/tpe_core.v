@@ -1,5 +1,5 @@
 /*
- * TPE-1 core: four hardware threads sharing one two-stage pipeline.
+ * Kairos core: four hardware threads sharing one two-stage pipeline.
  *
  * Copyright (c) 2026
  * SPDX-License-Identifier: Apache-2.0

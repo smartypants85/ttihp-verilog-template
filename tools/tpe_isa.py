@@ -1,4 +1,4 @@
-"""TPE-1 instruction set: encoding tables, assembler, decoder.
+"""Kairos instruction set: encoding tables, assembler, decoder.
 
 Shared by the assembler and the golden-model simulator so the two can never
 disagree about what a word means.

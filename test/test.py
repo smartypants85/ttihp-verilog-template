@@ -1,4 +1,4 @@
-"""cocotb tests for TPE-1.
+"""cocotb tests for Kairos.
 
 These run in CI on open-source tools (icarus + cocotb), which the competition
 FAQ notes helps if the judges want to run them themselves.

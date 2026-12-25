@@ -24,9 +24,9 @@ read_verilog build/tpe_imem_bb.v
 read_verilog src/tpe_deadline.v
 read_verilog src/tpe_shift.v
 read_verilog src/tpe_core.v
-read_verilog src/tt_um_smartypants85_tpe1.v
-hierarchy -check -top tt_um_smartypants85_tpe1
-synth -top tt_um_smartypants85_tpe1 -flatten
+read_verilog src/tt_um_smartypants85_kairos.v
+hierarchy -check -top tt_um_smartypants85_kairos
+synth -top tt_um_smartypants85_kairos -flatten
 dfflegalize -cell \$_DFF_P_ 01 -cell \$_DFFE_PP_ 01
 opt_clean
 write_json build/net.json

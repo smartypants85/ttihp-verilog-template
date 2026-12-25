@@ -37,7 +37,7 @@ round: stage F drives the address, stage X consumes the data. Nothing in
    the current 80 words. Two narrower macros side by side are fine; the FAQ
    confirms there is no limit on the number of macros beyond area. Whatever
    depth lands, raise `IMEM_WORDS` in `tools/tpe_isa.py` and `DEPTH` on the
-   `tpe_imem` instance in `tt_um_smartypants85_tpe1.v` to match, and widen
+   `tpe_imem` instance in `tt_um_smartypants85_kairos.v` to match, and widen
    `PC_W` (currently 7) with it — the assembler already enforces the limit.
 
 3. **Keep `ExtendPowerStripes`.** This is the documented landmine. The power

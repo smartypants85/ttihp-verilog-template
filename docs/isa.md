@@ -1,4 +1,4 @@
-# TPE-1 — Timed Protocol Engine, instruction set
+# Kairos — Timed Protocol Engine, instruction set
 
 A protocol emulator core for the IHP 130nm CMOS5L Tiny Tapeout shuttle, 8x4 tiles.
 
@@ -9,7 +9,7 @@ instructions*: delay slots, NOP padding, busy-wait loops. That couples timing
 to code layout, spends instruction slots on waiting, and makes two concurrent
 protocols painful because each one's waiting steals from the other.
 
-TPE-1 makes timing a property of the data instead. Every thread carries a
+Kairos makes timing a property of the data instead. Every thread carries a
 16-bit **deadline register** `D`, and I/O instructions act *at* `D` rather than
 *now*:
 

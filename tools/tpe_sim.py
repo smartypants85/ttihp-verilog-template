@@ -1,4 +1,4 @@
-"""TPE-1 golden-model simulator.
+"""Kairos golden-model simulator.
 
 Cycle-accurate reference for the architecture.  Every later layer -- the RTL,
 the cocotb tests, the gate-level netlist -- is checked against this, so this
@@ -443,7 +443,7 @@ class Sim:
     def write_vcd(self, path, names):
         """names: {pin: signal name}"""
         with open(path, "w") as fh:
-            fh.write("$version TPE-1 golden model $end\n")
+            fh.write("$version Kairos golden model $end\n")
             fh.write("$timescale 1ns $end\n$scope module tpe $end\n")
             ids = {}
             for i, (pin, nm) in enumerate(sorted(names.items())):

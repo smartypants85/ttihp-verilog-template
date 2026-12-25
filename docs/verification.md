@@ -15,7 +15,7 @@ which catches synthesis and tool errors that RTL simulation cannot.
 
 ## What is being verified
 
-![TPE-1 block diagram: an SPI loader feeding 80x32 instruction memory, four thread contexts through a two-stage fetch/execute pipeline, and deadline comparators arming pending action slots that drive the pin fabric](architecture.svg)
+![Kairos block diagram: an SPI loader feeding 80x32 instruction memory, four thread contexts through a two-stage fetch/execute pipeline, and deadline comparators arming pending action slots that drive the pin fabric](architecture.svg)
 
 One path in that diagram carries the architecture's central claim: a timed
 instruction in `X` arms a pending action slot, and hardware — not the

@@ -1,5 +1,5 @@
 /*
- * TPE-1 instruction memory: 80 x 32, synchronous read, one write port.
+ * Kairos instruction memory: 80 x 32, synchronous read, one write port.
  *
  * Copyright (c) 2026
  * SPDX-License-Identifier: Apache-2.0

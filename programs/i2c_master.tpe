@@ -48,7 +48,7 @@ main:
 
 ; Send r1 MSB first.  Enters and leaves with SCL low.
 ; The acknowledge bit lands in r5: 0 means a target drove it low.
-; Calls are one deep in TPE-1 (a single link register), so this routine
+; Calls are one deep in Kairos (a single link register), so this routine
 ; inlines its own bit loop rather than calling a send_bit helper.
 send_byte:
         MOVI  r2, 8

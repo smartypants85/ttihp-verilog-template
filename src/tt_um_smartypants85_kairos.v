@@ -1,5 +1,5 @@
 /*
- * TPE-1 -- Timed Protocol Engine, a reprogrammable protocol emulator.
+ * Kairos -- Timed Protocol Engine, a reprogrammable protocol emulator.
  *
  * Copyright (c) 2026
  * SPDX-License-Identifier: Apache-2.0
@@ -11,11 +11,11 @@
  *   ui_in[0]    LOAD_SCK    host program-load clock
  *   ui_in[1]    LOAD_MOSI   host program-load data
  *   ui_in[2]    LOAD_CS     low while loading; the core runs when it is high
- *   ui_in[3..7] general-purpose inputs           (TPE pins 3..7)
- *   uo_out[0..7] general-purpose outputs         (TPE pins 8..15)
- *   uio[0..7]   general-purpose bidirectional    (TPE pins 16..23)
+ *   ui_in[3..7] general-purpose inputs           (Kairos pins 3..7)
+ *   uo_out[0..7] general-purpose outputs         (Kairos pins 8..15)
+ *   uio[0..7]   general-purpose bidirectional    (Kairos pins 16..23)
  *
- * A program binds ports to TPE pins 3..23.  ui_in[0..2] are reserved for the
+ * A program binds ports to Kairos pins 3..23.  ui_in[0..2] are reserved for the
  * loader so a running program cannot fight the host for them; the assembler
  * refuses to bind them.
  *
@@ -29,7 +29,7 @@
 
 `default_nettype none
 
-module tt_um_smartypants85_tpe1 (
+module tt_um_smartypants85_kairos (
     input  wire [7:0] ui_in,
     output wire [7:0] uo_out,
     input  wire [7:0] uio_in,

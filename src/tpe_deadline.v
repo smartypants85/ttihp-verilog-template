@@ -1,5 +1,5 @@
 /*
- * TPE-1 deadline unit: the timebase, the four deadline registers, and the
+ * Kairos deadline unit: the timebase, the four deadline registers, and the
  * pending pin actions that fire against them.
  *
  * Copyright (c) 2026

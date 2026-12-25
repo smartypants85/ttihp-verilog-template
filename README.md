@@ -1,4 +1,4 @@
-# TPE-1 — Timed Protocol Engine
+# Kairos — Timed Protocol Engine
 
 A reprogrammable protocol emulator for the [Jane Street / Tiny Tapeout protocol
 emulator ASIC competition](https://tinytapeout.com/competitions/jane-street-tt-protocol-emulator/).
@@ -20,7 +20,7 @@ instructions* — delay slots, NOP padding, busy-wait loops. That couples timing
 to code layout, spends instruction slots on waiting, and makes two concurrent
 protocols fight each other for cycles.
 
-TPE-1 gives each thread a **deadline register** `D`. Timed instructions act at
+Kairos gives each thread a **deadline register** `D`. Timed instructions act at
 `D` rather than now:
 
 ```asm
@@ -55,7 +55,7 @@ Full instruction set: [`docs/isa.md`](docs/isa.md).
 
 ## Architecture
 
-![TPE-1 block diagram: an SPI loader feeding 80x32 instruction memory, four thread contexts through a two-stage fetch/execute pipeline, and deadline comparators arming pending action slots that drive the pin fabric](docs/architecture.svg)
+![Kairos block diagram: an SPI loader feeding 80x32 instruction memory, four thread contexts through a two-stage fetch/execute pipeline, and deadline comparators arming pending action slots that drive the pin fabric](docs/architecture.svg)
 
 The deadline unit is the part worth looking at. `X` only *arms* a pending
 action slot; the hardware fires it when `NOW == D`, so the edge lands at `D`

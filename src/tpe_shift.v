@@ -1,5 +1,5 @@
 /*
- * TPE-1 shift engine: serialises or deserialises up to 16 bits with an
+ * Kairos shift engine: serialises or deserialises up to 16 bits with an
  * optional generated clock.
  *
  * Copyright (c) 2026

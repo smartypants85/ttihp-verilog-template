@@ -23,8 +23,8 @@ module tb ();
   wire [7:0] uio_out;
   wire [7:0] uio_oe;
 
-  // The TPE-1 top level:
-  tt_um_smartypants85_tpe1 user_project (
+  // The Kairos top level:
+  tt_um_smartypants85_kairos user_project (
       .ui_in  (ui_in),    // Dedicated inputs
       .uo_out (uo_out),   // Dedicated outputs
       .uio_in (uio_in),   // IOs: Input path

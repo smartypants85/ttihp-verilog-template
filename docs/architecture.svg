@@ -10,7 +10,7 @@
 
   <rect x="0" y="0" width="900" height="700" fill="#ffffff"/>
 
-  <text x="28" y="36" font-size="18" font-weight="600" fill="#1a202c">TPE-1 — timing lives in the deadline register, not in instruction counts</text>
+  <text x="28" y="36" font-size="18" font-weight="600" fill="#1a202c">Kairos — timing lives in the deadline register, not in instruction counts</text>
   <text x="28" y="57" font-size="12.5" fill="#718096">4 threads, one 2-stage pipeline · 27,448 cells · 8x4 tiles on IHP CMOS5L</text>
 
   <!-- ===== program load ===== -->

@@ -1,6 +1,6 @@
 ## How it works
 
-TPE-1 is a protocol emulator: a small machine whose instruction set is built
+Kairos is a protocol emulator: a small machine whose instruction set is built
 for reading pins, writing pins and hitting timing precisely enough to
 implement a real protocol in firmware rather than in fixed logic. UART, SPI
 and I2C are programs, not blocks, so the chip can run protocols it was never
@@ -8,7 +8,7 @@ designed for.
 
 The idea it is built around is that **timing is program data, not hardware
 structure**. PIO state machines and PRU cores hit protocol timing by counting
-instructions — delay slots, NOP padding, busy-wait loops. TPE-1 instead gives
+instructions — delay slots, NOP padding, busy-wait loops. Kairos instead gives
 each of its four hardware threads a 16-bit *deadline register* `D`, and timed
 instructions act at `D` rather than now:
 
