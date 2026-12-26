@@ -1,6 +1,6 @@
 # Verification: how I know the chip works
 
-You can't fix a chip after it's made, so you have to find the bugs first. This page explains
+This page explains
 how Kairos was checked, what the checks found, and what still hasn't been proved. If you hit a
 word you don't know, look in the [glossary](glossary.md).
 
