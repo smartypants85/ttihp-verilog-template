@@ -136,7 +136,7 @@ in five different ways. The full write-up is in
 | Golden model | `tools/tpe_sim.py`, a Python version of the chip that tracks every cycle | This is the right answer; everything else is compared to it |
 | Waveform decoders | `tools/verify.py`, which reads UART, SPI, I2C and JTAG using only a recording of the pins | Timing a real device would notice is wrong |
 | Gate-level co-simulation | `tools/netsim/`, which turns the chip's real gates into a C program and compares it with the golden model | Mistakes made when the code became gates, and bugs that only show up when threads compete |
-| cocotb in CI | `test/test.py`, run automatically on GitHub with the icarus simulator | Something that used to work breaking; you can run these yourself |
+| cocotb in CI | `test/test.py`, all five demo programs, run automatically on GitHub with the icarus simulator | Something that used to work breaking; you can run these yourself |
 | Formal (SymbiYosys + z3) | `formal/timing.sby`, a math proof about the deadline unit where its inputs can be anything after reset | Timing bugs that the demo programs never trigger |
 
 The decoders don't know anything about the programs. They work out the bytes from the
@@ -182,11 +182,12 @@ you want to look for it, `CLOCK_PERIOD` in `src/config.json` is a one-line chang
 src/        RTL — top level, core, deadline unit, shift engine, instruction memory
 programs/   Demo programs, one per protocol
 tools/      Assembler (tpe_isa.py), golden model (tpe_sim.py),
+            demo board loader (load_board.py, not tested on hardware),
             protocol decoders (verify.py), gate-level co-simulator (netsim/)
 test/       cocotb test bench, runs in CI
 formal/     SymbiYosys proof of the deadline mechanism
 docs/       ISA reference, architecture, verification write-up, SRAM integration,
-            glossary
+            guide to writing your own program, glossary
 ```
 
 ## Running it
@@ -199,6 +200,9 @@ cd formal && ./run.sh                                  # SymbiYosys + z3
 ```
 
 These four commands run the checks. The first one only needs Python, so start there.
+
+To write a program of your own, follow [`docs/try-your-own.md`](docs/try-your-own.md). It goes from
+copying a demo program to loading it onto a demo board.
 
 To load a program into the chip itself, you send it over SPI on three input pins:
 
@@ -249,7 +253,7 @@ else.
 
 The competition asks how you used AI tools. I developed this design with Claude
 (Anthropic). Claude wrote the instruction set (ISA) specification, the golden model, the
-assembler, the demo programs, the Verilog RTL, the tool that turns the gates into a C
+assembler, the demo board loader, the demo programs, the Verilog RTL, the tool that turns the gates into a C
 simulator, and the documentation, including this README. It also diagnosed and fixed the
 bugs listed in `docs/verification.md`. I directed and reviewed the work throughout.
 

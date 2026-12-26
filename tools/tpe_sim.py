@@ -17,8 +17,12 @@ HIZ releases the pin and the pull-up takes it high, while a target can pull it
 low through the stimulus channel.
 """
 
+import os
 import sys
-from tpe_isa import decode
+
+# python3 -I leaves this folder off the import path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tpe_isa import decode              # noqa: E402
 
 RUN, PARK_D, PARK_EDGE, HALT = range(4)
 NPINS = 24

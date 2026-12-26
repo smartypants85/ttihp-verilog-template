@@ -4,7 +4,7 @@ These tests load real programs into a simulated Kairos and check what its pins d
 [cocotb](https://docs.cocotb.org/en/stable/), which lets you write chip tests in Python.
 GitHub runs them automatically after every push.
 
-There are five tests in `test.py`:
+There are six tests in `test.py`:
 
 | Test | What it checks |
 | --- | --- |
@@ -12,6 +12,7 @@ There are five tests in `test.py`:
 | `test_i2c` | I2C sends the right bytes with an exact 100-cycle clock |
 | `test_spi` | SPI works through the shift engine |
 | `test_concurrent` | UART and I2C run at the same time and the UART edges stay on time |
+| `test_jtag` | JTAG goes through the right states, with 16 Shift-DR clocks and no clock period shorter than 40 cycles |
 | `test_reset_is_clean` | The chip isn't driving any of its two-way pins (`uio`) after reset |
 
 `tb.v` is the small Verilog file that connects the tests to the chip. `Makefile` lists the

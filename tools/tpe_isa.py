@@ -406,3 +406,44 @@ def disasm(words, pc):
     if fmt == "PN":
         return "%-7s P%d" % (name, f["port"])
     return name
+
+
+def main(argv=None):
+    """Assemble a .tpe file and save it as hex, one instruction per line."""
+    import argparse
+    import os
+    import sys
+
+    ap = argparse.ArgumentParser(
+        prog="tpe_isa.py",
+        description="Assemble a Kairos program into a hex file.")
+    ap.add_argument("source", help="the .tpe program")
+    ap.add_argument("-o", "--output",
+                    help="where to save it (default: the source name with "
+                         ".hex, in the current folder)")
+    ap.add_argument("-l", "--listing", action="store_true",
+                    help="also print each instruction next to its hex")
+    args = ap.parse_args(argv)
+
+    stem = os.path.splitext(os.path.basename(args.source))[0]
+    out = args.output or stem + ".hex"
+    try:
+        with open(args.source) as fh:
+            words, _symbols, listing = assemble(fh.read())
+        if not words:
+            raise AsmError("no instructions in %s" % args.source)
+        if os.path.exists(out) and os.path.samefile(out, args.source):
+            raise AsmError("the output would overwrite the source")
+        with open(out, "w") as fh:
+            fh.write("".join("%08x\n" % w for w in words))
+    except (AsmError, OSError) as e:
+        sys.exit("error: %s" % e)
+
+    if args.listing:
+        for addr, w, _ln, mnem, ops in listing:
+            print("%2d  %08x  %s" % (addr, w, (mnem + " " + ", ".join(ops)).strip()))
+    print("saved %s: %d of %d instructions" % (out, len(words), IMEM_WORDS))
+
+
+if __name__ == "__main__":
+    main()

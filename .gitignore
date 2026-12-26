@@ -23,3 +23,6 @@ formal/timing/
 # python bytecode
 __pycache__/
 *.pyc
+
+# assembled programs
+*.hex

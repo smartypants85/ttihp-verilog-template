@@ -249,6 +249,30 @@ async def test_concurrent(dut):
 
 
 @cocotb.test()
+async def test_jtag(dut):
+    """A protocol the chip has no hardware for, decoded from TCK and TMS."""
+    words = load_words("jtag_idcode.tpe")
+    await start_dut(dut)
+    await load_program(dut, words)
+    cap = await run_and_capture(dut, 4_000, stim={4: 1})     # TDO held high
+
+    wf = cap.waveform()
+    visited, shift_clocks, bits = V.decode_jtag(wf, 8, 9, 4)
+    dut._log.info("jtag visited %s, %d Shift-DR clocks", visited, shift_clocks)
+
+    assert visited == ["TLR", "RTI", "SelDR", "CapDR", "ShiftDR", "Exit1DR",
+                       "UpdDR", "RTI"], "wrong TAP path: %r" % (visited,)
+    assert shift_clocks == 16, "expected 16 Shift-DR clocks, got %d" % shift_clocks
+    assert bits == [1] * 16, "TDO was not high on every clock: %r" % (bits,)
+
+    rises = wf.edges(8, 1)
+    periods = [b - a for a, b in zip(rises, rises[1:])]
+    # a stretched TCK between groups is legal JTAG, a short one is not
+    assert min(periods) >= 40, "TCK period too short: %r" % (periods,)
+    assert periods.count(40) > len(periods) // 2, "TCK drifted: %r" % (periods,)
+
+
+@cocotb.test()
 async def test_reset_is_clean(dut):
     """Out of reset nothing is driven until a program binds a pin.
 

@@ -50,7 +50,8 @@ makes the clock signal that goes with them. With it, sending an SPI byte takes t
 instructions. A program can also make the same signal by changing the pins one at a time,
 and the tests cover both ways.
 
-`docs/isa.md` lists every instruction, and `docs/glossary.md` explains the chip words.
+`docs/isa.md` lists every instruction, `docs/try-your-own.md` shows how to write and load your own
+program, and `docs/glossary.md` explains the chip words.
 
 ## How to test
 
@@ -70,8 +71,8 @@ To see what a program should do without a chip, run it on the simulator:
 
 ```
 cd tools
-python3 -I ../tools/tpe_sim.py ../programs/uart_loopback.tpe
-python3 -I verify.py
+python3 tpe_sim.py ../programs/uart_loopback.tpe
+python3 verify.py
 ```
 
 `verify.py` runs a Python version of the chip and records what the pins do. Then it reads

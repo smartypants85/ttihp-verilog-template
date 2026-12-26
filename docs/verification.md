@@ -51,7 +51,7 @@ Every check on this page looks at that path from a different side:
 | Golden model | `tools/tpe_sim.py`, a Python version of the chip that tracks every cycle | This is the right answer, and everything else is compared to it |
 | Waveform decoders | `tools/verify.py`, with UART, SPI, I2C and JTAG readers that only look at a recording of the pins | Timing that's wrong in a way a real device would notice |
 | Gate-level co-simulation | `tools/netsim/`, the chip's gates turned into C and compared with the golden model | Mistakes from turning code into gates, and anything that only shows up when threads compete |
-| cocotb in CI | `test/test.py`, run on GitHub with icarus | Something that used to work breaking; the judges can run these too |
+| cocotb in CI | `test/test.py`, all five demo programs run on GitHub with icarus | Something that used to work breaking; the judges can run these too |
 | Formal (SymbiYosys + z3) | `formal/timing.sby`, a proof about the deadline unit where its inputs can be anything after reset | Deadline bugs that the demo programs never trigger |
 
 The decoders are small, but they matter a lot. They know nothing about the program that made a
@@ -180,7 +180,7 @@ was too big for that, with 1,195 flip-flops and a new 32-bit instruction that co
 cycle. It was still running after ten minutes with no result. Checking one cycle at a time from reset
 got through steps 0, 1 and 2, and step 3 was stopped after 25 minutes.
 
-More computer time wasn't the answer. The deadline logic was moved into its own small module,
+So the deadline logic was moved into its own small module,
 `tpe_deadline.v`, which the core uses. On that module, both halves of the proof finish in seconds, so
 the five properties hold for any number of cycles.
 
@@ -254,7 +254,7 @@ ran `SHOUT` again before the shift engine showed it was `busy`. The same byte wa
 above.
 
 Two of the decoders had bugs too. They were off by one bit, which showed up when a byte came back as
-exactly twice what it should have been. Test code can be wrong just like any other code.
+exactly twice what it should have been.
 
 ## What went wrong when building the layout
 
@@ -387,7 +387,7 @@ and it records them. That's how bugs 6 and 7 were tracked down. Signals keep the
 ## AI assistance
 
 The competition asks how you used AI tools. I developed this design with Claude (Anthropic). Claude wrote the
-instruction set (ISA) specification, the golden model, the assembler, the five demo programs, the Verilog RTL, the
+instruction set (ISA) specification, the golden model, the assembler, the demo board loader, the five demo programs, the Verilog RTL, the
 tool that turns the gates into a C simulator, and this document. It also diagnosed and fixed the bugs listed above. I
 directed and reviewed the work throughout.
 
